@@ -1,0 +1,18 @@
+Poly Haven assets imported for Exit Island vegetation and terrain testing.
+License: CC0 1.0 Universal (https://polyhaven.com/license)
+Attribution is not required by the license.
+
+Models:
+- Island Tree 02 - https://polyhaven.com/a/island_tree_02
+- Pachira Aquatica 01 - https://polyhaven.com/a/pachira_aquatica_01
+- Fern 02 - https://polyhaven.com/a/fern_02
+- Boulder 01 - https://polyhaven.com/a/boulder_01
+
+Textures:
+- Dirt - https://polyhaven.com/a/dirt
+- Brown Mud Leaves 01 - https://polyhaven.com/a/brown_mud_leaves_01
+- Coast Sand 01 - https://polyhaven.com/a/coast_sand_01
+- Aerial Grass Rock - https://polyhaven.com/a/aerial_grass_rock
+- Dark Rock - https://polyhaven.com/a/dark_rock
+
+Imported resolution: 2K JPG and 2K FBX.
