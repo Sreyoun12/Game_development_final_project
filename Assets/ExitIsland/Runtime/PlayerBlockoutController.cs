@@ -1,98 +1,158 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace ExitIsland.Blockout
 {
     [RequireComponent(typeof(CharacterController))]
     public class PlayerBlockoutController : MonoBehaviour
     {
-        [SerializeField] private float walkSpeed = 5.5f;
-        [SerializeField] private float sprintSpeed = 8.5f;
-        [SerializeField] private float gravity = -20f;
-        [SerializeField] private float jumpSpeed = 7f;
-        [SerializeField] private float mouseSensitivity = 2f;
-        [SerializeField] private float verticalLookLimit = 85f;
+        [Header("Movement")]
+        [SerializeField] private float walkSpeed = 3f;
+        [SerializeField] private float sprintSpeed = 5.5f;
+        [SerializeField] private float acceleration = 14f;
+        [SerializeField] private float deceleration = 18f;
+        [SerializeField] private float rotationSpeed = 720f;
+
+        [Header("Jump and gravity")]
+        [SerializeField] private float jumpHeight = 1.05f;
+        [SerializeField] private float gravity = -28f;
+        [SerializeField] private float groundedGravity = -2f;
+
+        [Header("References")]
+        [SerializeField] private Transform cameraTransform;
 
         private CharacterController characterController;
-        private Transform playerCamera;
+        private Animator animator;
+        private bool canAnimate;
+        private Vector3 horizontalVelocity;
         private float verticalVelocity;
-        private float cameraPitch;
+        private bool wasGrounded;
 
         private void Awake()
         {
             characterController = GetComponent<CharacterController>();
-
-            Camera camera = GetComponentInChildren<Camera>();
-            if (camera != null)
+            animator = GetComponentInChildren<Animator>();
+            canAnimate = animator != null && animator.runtimeAnimatorController != null && animator.avatar != null;
+            if (cameraTransform == null)
             {
-                playerCamera = camera.transform;
+                Camera playerCamera = GetComponentInChildren<Camera>();
+                if (playerCamera != null)
+                {
+                    cameraTransform = playerCamera.transform;
+                }
             }
 
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
             ValidateBlockoutInPlayMode();
         }
 
         private void Start()
         {
-            if (characterController != null)
-            {
-                characterController.enabled = true;
-            }
-
-            EnsureCamera();
             EnsurePlayerVisual();
+            PlaceAtBeachSpawn();
+            wasGrounded = characterController.isGrounded;
         }
 
-        private void OnDisable()
+        private void PlaceAtBeachSpawn()
         {
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
+            Terrain terrain = Terrain.activeTerrain;
+            Transform beachCheckpoint = GameObject.Find("Checkpoint_Beach")?.transform;
+            if (terrain == null || beachCheckpoint == null) return;
+
+            Vector3 spawn = beachCheckpoint.position;
+            spawn.y = terrain.SampleHeight(spawn) + terrain.transform.position.y + 0.05f;
+            characterController.enabled = false;
+            transform.SetPositionAndRotation(spawn, Quaternion.identity);
+            characterController.enabled = true;
         }
 
-        private void EnsureCamera()
+        private void Update()
         {
-            if (playerCamera != null)
+            Keyboard keyboard = Keyboard.current;
+            Vector2 input = ReadMovementInput(keyboard);
+
+            Vector3 cameraForward = cameraTransform != null ? cameraTransform.forward : transform.forward;
+            cameraForward.y = 0f;
+            cameraForward.Normalize();
+
+            Vector3 cameraRight = cameraTransform != null ? cameraTransform.right : transform.right;
+            cameraRight.y = 0f;
+            cameraRight.Normalize();
+
+            Vector3 moveDirection = cameraForward * input.y + cameraRight * input.x;
+            if (moveDirection.sqrMagnitude > 1f)
             {
-                return;
+                moveDirection.Normalize();
             }
 
-            Camera camera = GetComponentInChildren<Camera>();
-            if (camera != null)
-            {
-                playerCamera = camera.transform;
-                camera.enabled = true;
-                camera.tag = "MainCamera";
-            }
-        }
+            bool sprinting = keyboard != null &&
+                (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
+            float speed = sprinting ? sprintSpeed : walkSpeed;
+            Vector3 targetVelocity = moveDirection * speed;
+            float response = input.sqrMagnitude > 0f ? acceleration : deceleration;
+            horizontalVelocity = Vector3.MoveTowards(
+                horizontalVelocity,
+                targetVelocity,
+                response * Time.deltaTime);
 
-        private void EnsurePlayerVisual()
-        {
-            Transform visual = transform.Find("PlayerVisual");
-            if (visual != null)
+            if (moveDirection.sqrMagnitude > 0.001f)
             {
-                return;
-            }
-
-            GameObject body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            body.name = "PlayerVisual";
-            body.transform.SetParent(transform);
-            body.transform.localPosition = new Vector3(0f, 0.9f, 0f);
-            body.transform.localScale = new Vector3(0.7f, 0.9f, 0.7f);
-
-            Collider bodyCollider = body.GetComponent<Collider>();
-            if (bodyCollider != null)
-            {
-                Destroy(bodyCollider);
+                Quaternion targetRotation = Quaternion.LookRotation(moveDirection, Vector3.up);
+                transform.rotation = Quaternion.RotateTowards(
+                    transform.rotation,
+                    targetRotation,
+                    rotationSpeed * Time.deltaTime);
             }
 
-            Renderer renderer = body.GetComponent<Renderer>();
-            if (renderer != null)
+            bool grounded = characterController.isGrounded;
+            if (canAnimate)
             {
-                renderer.sharedMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit"))
+                animator.SetFloat("MoveSpeed", horizontalVelocity.magnitude / Mathf.Max(0.01f, sprintSpeed));
+                animator.SetBool("Grounded", grounded);
+                animator.SetBool("Falling", verticalVelocity < -0.5f);
+            }
+            if (grounded && verticalVelocity < 0f)
+            {
+                verticalVelocity = groundedGravity;
+            }
+
+            if (grounded && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
+            {
+                verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+                if (canAnimate)
                 {
-                    color = new Color(0.15f, 0.25f, 0.8f)
-                };
+                    animator.SetBool("Grounded", false);
+                    animator.SetTrigger("Jump");
+                }
             }
+
+            verticalVelocity += gravity * Time.deltaTime;
+            Vector3 velocity = horizontalVelocity + Vector3.up * verticalVelocity;
+            characterController.Move(velocity * Time.deltaTime);
+            bool groundedAfterMove = characterController.isGrounded;
+            if (canAnimate)
+            {
+                if (!wasGrounded && groundedAfterMove)
+                    animator.SetTrigger("Landed");
+                animator.SetBool("Grounded", groundedAfterMove);
+            }
+            wasGrounded = groundedAfterMove;
+        }
+
+        private static Vector2 ReadMovementInput(Keyboard keyboard)
+        {
+            if (keyboard == null)
+            {
+                return Vector2.zero;
+            }
+
+            float horizontal =
+                (keyboard.dKey.isPressed ? 1f : 0f) -
+                (keyboard.aKey.isPressed ? 1f : 0f);
+            float vertical =
+                (keyboard.wKey.isPressed ? 1f : 0f) -
+                (keyboard.sKey.isPressed ? 1f : 0f);
+
+            return Vector2.ClampMagnitude(new Vector2(horizontal, vertical), 1f);
         }
 
         private void ValidateBlockoutInPlayMode()
@@ -107,7 +167,6 @@ namespace ExitIsland.Blockout
             TerrainData data = terrain.terrainData;
             Vector3 position = transform.position;
             Vector3 terrainPosition = terrain.transform.position;
-
             bool withinBounds =
                 position.x >= terrainPosition.x &&
                 position.z >= terrainPosition.z &&
@@ -125,72 +184,36 @@ namespace ExitIsland.Blockout
                 $"nearbyColliders={nearbyColliders.Length}, renderers={rendererCount}, colliders={colliderCount}");
         }
 
-        private void Update()
-        {
-            if (Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0))
-            {
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
-            }
-
-            if (Input.GetKeyDown(KeyCode.Escape))
-            {
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
-            }
-
-            UpdateCamera();
-
-            float horizontal =
-                (Input.GetKey(KeyCode.D) ? 1f : 0f) -
-                (Input.GetKey(KeyCode.A) ? 1f : 0f);
-            float vertical =
-                (Input.GetKey(KeyCode.W) ? 1f : 0f) -
-                (Input.GetKey(KeyCode.S) ? 1f : 0f);
-
-            Vector3 move = (transform.right * horizontal + transform.forward * vertical).normalized;
-            float speed = Input.GetKey(KeyCode.LeftShift) ? sprintSpeed : walkSpeed;
-
-            if (characterController.isGrounded && verticalVelocity < 0f)
-            {
-                verticalVelocity = -2f;
-            }
-
-            if (characterController.isGrounded && Input.GetKeyDown(KeyCode.Space))
-            {
-                verticalVelocity = jumpSpeed;
-            }
-
-            verticalVelocity += gravity * Time.deltaTime;
-            move = move * speed + Vector3.up * verticalVelocity;
-            characterController.Move(move * Time.deltaTime);
-        }
-
-        private void UpdateCamera()
-        {
-            if (playerCamera == null)
-            {
-                return;
-            }
-
-            float mouseX = Input.GetAxis("Mouse X") * mouseSensitivity;
-            float mouseY = Input.GetAxis("Mouse Y") * mouseSensitivity;
-
-            transform.Rotate(Vector3.up, mouseX);
-            cameraPitch = Mathf.Clamp(cameraPitch - mouseY, -verticalLookLimit, verticalLookLimit);
-            playerCamera.localRotation = Quaternion.Euler(cameraPitch, 0f, 0f);
-        }
-
         private void OnGUI()
         {
             GUI.Label(
-                new Rect(12f, 12f, 420f, 90f),
-                "Exit Island Blockout\nWASD: Move  |  Mouse: Look  |  Shift: Sprint  |  Space: Jump\nEsc: Release cursor",
+                new Rect(12f, 12f, 520f, 100f),
+                "Exit Island\nClick the Game view, then WASD: Move  |  Shift: Run  |  Space: Jump\nMouse: Orbit / Scroll: Zoom  |  Esc: Release cursor\nKeyboard: " + (Keyboard.current == null ? "not detected" : "ready"),
                 new GUIStyle(GUI.skin.label)
                 {
                     fontSize = 16,
                     normal = new GUIStyleState { textColor = Color.white }
                 });
+        }
+
+        private void EnsurePlayerVisual()
+        {
+            if (transform.Find("PlayerVisual") != null)
+            {
+                return;
+            }
+
+            GameObject body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            body.name = "PlayerVisual";
+            body.transform.SetParent(transform);
+            body.transform.localPosition = new Vector3(0f, 0.9f, 0f);
+            body.transform.localScale = new Vector3(0.7f, 0.9f, 0.7f);
+
+            Collider bodyCollider = body.GetComponent<Collider>();
+            if (bodyCollider != null)
+            {
+                Destroy(bodyCollider);
+            }
         }
     }
 }

@@ -1,0 +1,127 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace ExitIsland.Blockout
+{
+    public class PlayerCameraController : MonoBehaviour
+    {
+        [SerializeField] private Transform target;
+        [SerializeField] private float lookSensitivity = 0.12f;
+        [SerializeField] private float followDistance = 4.5f;
+        [SerializeField] private float minimumDistance = 2.2f;
+        [SerializeField] private float maximumDistance = 7f;
+        [SerializeField] private float zoomSpeed = 1.8f;
+        [SerializeField] private float focusHeight = 1.45f;
+        [SerializeField] private float minimumPitch = -25f;
+        [SerializeField] private float maximumPitch = 65f;
+        [SerializeField] private float collisionRadius = 0.2f;
+        [SerializeField] private float distanceSmoothTime = 0.08f;
+        [SerializeField] private LayerMask collisionLayers = ~0;
+
+        private float yaw;
+        private float pitch = 15f;
+        private float currentDistance;
+        private float distanceVelocity;
+
+        private void Awake()
+        {
+            if (target == null && transform.parent != null)
+            {
+                target = transform.parent;
+            }
+
+            if (target != null)
+            {
+                yaw = target.eulerAngles.y;
+            }
+
+            currentDistance = followDistance;
+        }
+
+        private void OnEnable()
+        {
+            LockCursor();
+        }
+
+        private void OnDisable()
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        private void LateUpdate()
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            Keyboard keyboard = Keyboard.current;
+            Mouse mouse = Mouse.current;
+
+            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+            else if (mouse != null && mouse.leftButton.wasPressedThisFrame &&
+                     Cursor.lockState != CursorLockMode.Locked)
+            {
+                LockCursor();
+            }
+
+            if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
+            {
+                Vector2 lookDelta = mouse.delta.ReadValue();
+                yaw += lookDelta.x * lookSensitivity;
+                pitch = Mathf.Clamp(
+                    pitch - lookDelta.y * lookSensitivity,
+                    minimumPitch,
+                    maximumPitch);
+            }
+
+            if (mouse != null)
+            {
+                float wheel = mouse.scroll.ReadValue().y;
+                if (Mathf.Abs(wheel) > 0.01f)
+                    followDistance = Mathf.Clamp(followDistance - wheel * zoomSpeed * 0.01f,
+                        minimumDistance, maximumDistance);
+            }
+
+            Quaternion orbitRotation = Quaternion.Euler(pitch, yaw, 0f);
+            Vector3 focusPoint = target.position + Vector3.up * focusHeight;
+            Vector3 desiredPosition = focusPoint - orbitRotation * Vector3.forward * followDistance;
+            Vector3 cameraOffset = desiredPosition - focusPoint;
+            float targetDistance = followDistance;
+
+            if (Physics.SphereCast(
+                    focusPoint,
+                    collisionRadius,
+                    cameraOffset.normalized,
+                    out RaycastHit hit,
+                    followDistance,
+                    collisionLayers,
+                    QueryTriggerInteraction.Ignore) &&
+                !hit.transform.IsChildOf(target))
+            {
+                targetDistance = Mathf.Max(0.35f, hit.distance - collisionRadius);
+            }
+
+            currentDistance = Mathf.SmoothDamp(
+                currentDistance,
+                targetDistance,
+                ref distanceVelocity,
+                distanceSmoothTime);
+
+            transform.SetPositionAndRotation(
+                focusPoint - orbitRotation * Vector3.forward * currentDistance,
+                orbitRotation);
+        }
+
+        private static void LockCursor()
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+    }
+}

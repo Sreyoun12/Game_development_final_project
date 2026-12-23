@@ -2,42 +2,12 @@
 using System;
 using UnityEditor;
 using UnityEditor.SceneManagement;
-using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace ExitIsland.Blockout.Editor
 {
-    [InitializeOnLoad]
-    public static class ExitIslandBlockoutImporter
-    {
-        private static bool generationQueued;
-
-        static ExitIslandBlockoutImporter()
-        {
-            EditorApplication.delayCall += QueueFirstGeneration;
-        }
-
-        private static void QueueFirstGeneration()
-        {
-            if (generationQueued)
-            {
-                return;
-            }
-
-            generationQueued = true;
-            const string scenePath = "Assets/ExitIsland/Scenes/ExitIsland_Blockout.unity";
-            SceneAsset sceneAsset = AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath);
-            if (sceneAsset == null)
-            {
-                EditorApplication.delayCall += ExitIslandBlockoutEditor.CreateFirstMilestone;
-                return;
-            }
-
-            EditorApplication.delayCall += () => ExitIslandBlockoutEditor.ApplyPhaseTwoBlockout(scenePath);
-        }
-    }
-
     public static class ExitIslandBlockoutEditor
     {
         private const string BlockoutFolder = "Assets/ExitIsland";
@@ -62,6 +32,7 @@ namespace ExitIsland.Blockout.Editor
             CreateCave();
             CreateRouteMarkers();
             CreatePlayer();
+            ConfigureGameplaySystems();
             CreateValidationCamera();
 
             string scenePath = BlockoutFolder + "/Scenes/ExitIsland_Blockout.unity";
@@ -101,6 +72,7 @@ namespace ExitIsland.Blockout.Editor
 
             CreateMajorLandmarks();
             CreateRouteMarkers();
+            ConfigureGameplaySystems();
 
             EditorSceneManager.SaveScene(scene);
             AssetDatabase.SaveAssets();
@@ -173,7 +145,263 @@ namespace ExitIsland.Blockout.Editor
                 Debug.LogWarning("Validation warning: fewer than 20 colliders are present; inspect cave and temple boundaries.");
             }
 
+            GameObject player = GameObject.Find("Player_Blockout");
+            GameObject puzzle = GameObject.Find("PuzzleMarker");
+            if (player == null || player.GetComponent<ExitIsland.Blockout.PlayerInteraction>() == null)
+            {
+                Debug.LogError("Validation failed: player interaction system is missing.");
+                return;
+            }
+            if (player.GetComponent<ExitIsland.Blockout.IslandProgression>() == null)
+            {
+                Debug.LogError("Validation failed: island progression system is missing.");
+                return;
+            }
+            Camera playerCamera = player.GetComponentInChildren<Camera>();
+            if (playerCamera == null ||
+                playerCamera.GetComponent<ExitIsland.Blockout.PlayerCameraController>() == null)
+            {
+                Debug.LogError("Validation failed: third-person camera system is missing.");
+                return;
+            }
+            if (puzzle == null || puzzle.GetComponent<ExitIsland.Blockout.CavePuzzleInteractable>() == null)
+            {
+                Debug.LogError("Validation failed: cave puzzle interaction is missing.");
+                return;
+            }
+            GameObject altar = GameObject.Find("Altar");
+            GameObject waterfallRelic = GameObject.Find("WaterfallRelic");
+            if (altar == null || altar.GetComponent<ExitIsland.Blockout.TempleClueInteractable>() == null ||
+                waterfallRelic == null ||
+                waterfallRelic.GetComponent<ExitIsland.Blockout.WaterfallRelicInteractable>() == null)
+            {
+                Debug.LogError("Validation failed: vertical-slice clue or waterfall relic is missing.");
+                return;
+            }
+
             Debug.Log($"Exit Island blockout validation passed: terrain={terrainCount}, player={characterCount}, colliders={colliderCount}");
+        }
+
+        private static void ConfigureGameplaySystems()
+        {
+            GameObject player = GameObject.Find("Player_Blockout");
+            ExitIsland.Blockout.IslandProgression progression = null;
+            if (player != null)
+            {
+                progression = player.GetComponent<ExitIsland.Blockout.IslandProgression>();
+                if (progression == null)
+                {
+                    progression = player.AddComponent<ExitIsland.Blockout.IslandProgression>();
+                }
+
+                CharacterController controller = player.GetComponent<CharacterController>();
+                if (controller != null)
+                {
+                    controller.height = 1.8f;
+                    controller.radius = 0.35f;
+                    controller.center = new Vector3(0f, 0.9f, 0f);
+                    controller.slopeLimit = 45f;
+                    controller.stepOffset = 0.35f;
+                    controller.skinWidth = 0.08f;
+                    controller.minMoveDistance = 0f;
+                }
+
+                if (player.GetComponent<ExitIsland.Blockout.PlayerInteraction>() == null)
+                {
+                    player.AddComponent<ExitIsland.Blockout.PlayerInteraction>();
+                }
+
+                Camera playerCamera = player.GetComponentInChildren<Camera>();
+                if (playerCamera != null &&
+                    playerCamera.GetComponent<ExitIsland.Blockout.PlayerCameraController>() == null)
+                {
+                    playerCamera.gameObject.AddComponent<ExitIsland.Blockout.PlayerCameraController>();
+                }
+            }
+
+            ConfigureTempleEntrance();
+            ConfigureShortcutTerrain();
+
+            GameObject altar = GameObject.Find("Altar");
+            if (altar != null && progression != null)
+            {
+                ExitIsland.Blockout.TempleClueInteractable clue =
+                    altar.GetComponent<ExitIsland.Blockout.TempleClueInteractable>();
+                if (clue == null)
+                {
+                    clue = altar.AddComponent<ExitIsland.Blockout.TempleClueInteractable>();
+                }
+                Renderer altarRenderer = altar.GetComponent<Renderer>();
+                if (altarRenderer != null)
+                {
+                    altarRenderer.sharedMaterial = CreateMaterial(
+                        "Blockout_TempleClue",
+                        new Color(0.82f, 0.58f, 0.2f),
+                        0.15f,
+                        0.65f);
+                }
+                clue.Configure(progression);
+            }
+
+            GameObject puzzle = GameObject.Find("PuzzleMarker");
+            if (puzzle != null)
+            {
+                puzzle.transform.position = new Vector3(84f, 13.2f, 155f);
+                Transform divider = puzzle.transform.parent != null
+                    ? puzzle.transform.parent.Find("CaveChamberDivider")
+                    : null;
+                GameObject gate = divider != null ? divider.gameObject : GameObject.Find("CaveChamberDivider");
+                if (gate != null)
+                {
+                    gate.transform.localScale = new Vector3(1.2f, 5f, 16f);
+                }
+
+                ExitIsland.Blockout.CavePuzzleInteractable cavePuzzle =
+                    puzzle.GetComponent<ExitIsland.Blockout.CavePuzzleInteractable>();
+                if (cavePuzzle == null)
+                {
+                    cavePuzzle = puzzle.AddComponent<ExitIsland.Blockout.CavePuzzleInteractable>();
+                }
+                cavePuzzle.Configure(progression, gate);
+            }
+
+            GameObject relicObject = GameObject.Find("WaterfallRelic");
+            if (relicObject == null)
+            {
+                relicObject = GameObject.Find("Checkpoint_Waterfall");
+            }
+            if (relicObject != null && progression != null)
+            {
+                relicObject.name = "WaterfallRelic";
+                relicObject.transform.position = new Vector3(125f, 10.7f, 190f);
+                relicObject.transform.localScale = new Vector3(0.9f, 1.4f, 0.9f);
+
+                BoxCollider relicCollider = relicObject.GetComponent<BoxCollider>();
+                if (relicCollider == null)
+                {
+                    relicCollider = relicObject.AddComponent<BoxCollider>();
+                }
+                relicCollider.size = new Vector3(1.2f, 1.8f, 1.2f);
+
+                Renderer relicRenderer = relicObject.GetComponent<Renderer>();
+                if (relicRenderer != null)
+                {
+                    relicRenderer.sharedMaterial = CreateMaterial(
+                        "Blockout_WaterfallRelic",
+                        new Color(0.16f, 0.48f, 0.74f),
+                        0.2f,
+                        0.75f);
+                }
+
+                ExitIsland.Blockout.WaterfallRelicInteractable relic =
+                    relicObject.GetComponent<ExitIsland.Blockout.WaterfallRelicInteractable>();
+                if (relic == null)
+                {
+                    relic = relicObject.AddComponent<ExitIsland.Blockout.WaterfallRelicInteractable>();
+                }
+                relic.Configure(progression);
+            }
+        }
+
+        private static void ConfigureTempleEntrance()
+        {
+            GameObject temple = GameObject.Find("Temple_Blockout");
+            if (temple == null)
+            {
+                return;
+            }
+
+            Transform rearWall = temple.transform.Find("SanctuaryRearWall");
+            if (rearWall == null)
+            {
+                rearWall = temple.transform.Find("Sanctuary");
+            }
+            if (rearWall != null)
+            {
+                rearWall.name = "SanctuaryRearWall";
+                rearWall.position = new Vector3(125f, 13f, 48.5f);
+                rearWall.localScale = new Vector3(15f, 8f, 1f);
+            }
+
+            ConfigureTempleSideWall(temple.transform, "SanctuaryWestWall", "Pillar_0",
+                new Vector3(117.5f, 13f, 42f));
+            ConfigureTempleSideWall(temple.transform, "SanctuaryEastWall", "Pillar_5",
+                new Vector3(132.5f, 13f, 42f));
+
+            Transform roof = temple.transform.Find("RoofTierOne");
+            if (roof != null)
+            {
+                roof.localScale = new Vector3(15f, 2f, 13f);
+            }
+
+            Transform altar = temple.transform.Find("Altar");
+            if (altar != null)
+            {
+                altar.position = new Vector3(125f, 9.6f, 42f);
+            }
+        }
+
+        private static void ConfigureTempleSideWall(Transform temple, string wallName, string fallbackName, Vector3 position)
+        {
+            Transform wall = temple.Find(wallName);
+            if (wall == null)
+            {
+                wall = temple.Find(fallbackName);
+            }
+            if (wall == null)
+            {
+                return;
+            }
+
+            wall.name = wallName;
+            wall.position = position;
+            wall.localScale = new Vector3(1f, 8f, 13f);
+        }
+
+        private static void ConfigureShortcutTerrain()
+        {
+            Terrain terrain = Terrain.activeTerrain;
+            if (terrain == null)
+            {
+                return;
+            }
+
+            TerrainData data = terrain.terrainData;
+            int resolution = data.heightmapResolution;
+            float[,] heights = data.GetHeights(0, 0, resolution, resolution);
+            bool changed = false;
+
+            for (int z = 0; z < resolution; z++)
+            {
+                float worldZ = terrain.transform.position.z + z / (resolution - 1f) * data.size.z;
+                for (int x = 0; x < resolution; x++)
+                {
+                    float worldX = terrain.transform.position.x + x / (resolution - 1f) * data.size.x;
+                    float meters = heights[z, x] * data.size.y;
+                    float adjustedMeters = FlattenPath(
+                        worldX,
+                        worldZ,
+                        100f,
+                        155f,
+                        125f,
+                        190f,
+                        6f,
+                        9.5f,
+                        meters);
+
+                    if (Mathf.Abs(adjustedMeters - meters) > 0.02f)
+                    {
+                        heights[z, x] = adjustedMeters / data.size.y;
+                        changed = true;
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                data.SetHeights(0, 0, heights);
+                EditorUtility.SetDirty(data);
+            }
         }
 
         private static void EnsureFolder(string path)
@@ -265,6 +493,7 @@ namespace ExitIsland.Blockout.Editor
                     meters = FlattenPath(wx, wz, 125f, 40f, 125f, 145f, 5f, 7f, meters);
                     meters = FlattenPath(wx, wz, 125f, 145f, 125f, 190f, 5f, 9f, meters);
                     meters = FlattenPath(wx, wz, 125f, 145f, 55f, 155f, 5f, 9f, meters);
+                    meters = FlattenPath(wx, wz, 100f, 155f, 125f, 190f, 6f, 9.5f, meters);
                     meters = FlattenPath(wx, wz, 125f, 145f, 125f, 15f, 7f, 4.5f, meters);
 
                     heights[z, x] = Mathf.Clamp01(meters / 45f);
@@ -426,6 +655,7 @@ namespace ExitIsland.Blockout.Editor
             CreateRouteSegment(route, "TempleToPond", new Vector3(125f, 8f, 70f), new Vector3(125f, 8f, 145f), marker);
             CreateRouteSegment(route, "PondToWaterfall", new Vector3(125f, 6f, 145f), new Vector3(125f, 11f, 190f), marker);
             CreateRouteSegment(route, "PondToCave", new Vector3(125f, 6f, 145f), new Vector3(55f, 12.5f, 155f), marker);
+            CreateRouteSegment(route, "CaveToWaterfallShortcut", new Vector3(100f, 12f, 155f), new Vector3(125f, 11f, 190f), marker);
             CreateRouteSegment(route, "BeachToTemple", new Vector3(125f, 4f, 15f), new Vector3(125f, 8f, 35f), marker);
 
             CreateCheckpoint(route, "Checkpoint_Beach", new Vector3(125f, 5f, 15f), marker);

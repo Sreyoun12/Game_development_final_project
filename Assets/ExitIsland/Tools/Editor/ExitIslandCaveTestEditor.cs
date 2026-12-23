@@ -1,34 +1,11 @@
 #if UNITY_EDITOR
 using UnityEditor;
 using UnityEditor.SceneManagement;
-using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine;
 
 namespace ExitIsland.Blockout.Editor
 {
-    [InitializeOnLoad]
-    public static class ExitIslandCaveTestSceneOpener
-    {
-        static ExitIslandCaveTestSceneOpener()
-        {
-            EditorApplication.delayCall += OpenCaveTestScene;
-        }
-
-        private static void OpenCaveTestScene()
-        {
-            const string testScenePath = "Assets/ExitIsland/Scenes/ExitIsland_CaveTest.unity";
-            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(testScenePath) == null)
-            {
-                return;
-            }
-
-            if (SceneManager.GetActiveScene().path != testScenePath)
-            {
-                EditorSceneManager.OpenScene(testScenePath, OpenSceneMode.Single);
-            }
-        }
-    }
-
     public static class ExitIslandCaveTestEditor
     {
         private const string SourceScene = "Assets/ExitIsland/Scenes/ExitIsland_TempleTest.unity";

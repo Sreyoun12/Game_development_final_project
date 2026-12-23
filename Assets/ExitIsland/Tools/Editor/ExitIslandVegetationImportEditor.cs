@@ -7,32 +7,6 @@ using UnityEngine.SceneManagement;
 
 namespace ExitIsland.Blockout.Editor
 {
-    [InitializeOnLoad]
-    public static class ExitIslandVegetationTestSceneOpener
-    {
-        static ExitIslandVegetationTestSceneOpener()
-        {
-            EditorApplication.delayCall += OpenTestScene;
-        }
-
-        private static void OpenTestScene()
-        {
-            const string testScenePath =
-                "Assets/ExitIsland/Scenes/ExitIsland_VegetationTest.unity";
-            SceneAsset testScene =
-                AssetDatabase.LoadAssetAtPath<SceneAsset>(testScenePath);
-            if (testScene == null)
-            {
-                return;
-            }
-
-            if (SceneManager.GetActiveScene().path != testScenePath)
-            {
-                EditorSceneManager.OpenScene(testScenePath, OpenSceneMode.Single);
-            }
-        }
-    }
-
     public static class ExitIslandVegetationImportEditor
     {
         private const string ImportedFolder = "Assets/ExitIsland/Imported";
