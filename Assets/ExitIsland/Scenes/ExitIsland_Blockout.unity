@@ -6271,7 +6271,7 @@ MonoBehaviour:
   jumpHeight: 1.05
   gravity: -28
   groundedGravity: -2
-  cameraTransform: {fileID: 0}
+  cameraTransform: {fileID: 1562073084}
 --- !u!143 &1003776791
 CharacterController:
   m_ObjectHideFlags: 0
@@ -6306,7 +6306,7 @@ Transform:
   m_GameObject: {fileID: 1003776789}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 125, y: 5, z: 15}
+  m_LocalPosition: {x: 125, y: 9, z: 34}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -10300,7 +10300,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f9b605643ae84b7d8cbb557a2d1201f9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ExitIsland.Blockout.PlayerCameraController
-  target: {fileID: 0}
+  target: {fileID: 1003776792}
   lookSensitivity: 0.12
   followDistance: 4.5
   minimumDistance: 2.2
@@ -12796,15 +12796,15 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 2e76a0b0904f2cd408d8b0dbc03d4f98, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -0.76
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 2e76a0b0904f2cd408d8b0dbc03d4f98, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 4.32
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 2e76a0b0904f2cd408d8b0dbc03d4f98, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 28.51
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 2e76a0b0904f2cd408d8b0dbc03d4f98, type: 3}
       propertyPath: m_LocalRotation.w

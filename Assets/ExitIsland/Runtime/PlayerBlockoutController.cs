@@ -48,21 +48,7 @@ namespace ExitIsland.Blockout
         private void Start()
         {
             EnsurePlayerVisual();
-            PlaceAtBeachSpawn();
             wasGrounded = characterController.isGrounded;
-        }
-
-        private void PlaceAtBeachSpawn()
-        {
-            Terrain terrain = Terrain.activeTerrain;
-            Transform beachCheckpoint = GameObject.Find("Checkpoint_Beach")?.transform;
-            if (terrain == null || beachCheckpoint == null) return;
-
-            Vector3 spawn = beachCheckpoint.position;
-            spawn.y = terrain.SampleHeight(spawn) + terrain.transform.position.y + 0.05f;
-            characterController.enabled = false;
-            transform.SetPositionAndRotation(spawn, Quaternion.identity);
-            characterController.enabled = true;
         }
 
         private void Update()

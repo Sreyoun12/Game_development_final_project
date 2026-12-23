@@ -25,9 +25,17 @@ namespace ExitIsland.Blockout
 
         private void Awake()
         {
-            if (target == null && transform.parent != null)
+            if (target == null)
             {
-                target = transform.parent;
+                PlayerBlockoutController player = GetComponentInParent<PlayerBlockoutController>();
+                if (player != null)
+                {
+                    target = player.transform;
+                }
+                else if (transform.parent != null)
+                {
+                    target = transform.parent;
+                }
             }
 
             if (target != null)
