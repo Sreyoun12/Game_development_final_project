@@ -8,7 +8,7 @@ namespace ExitIsland.Blockout
     {
         [Header("Movement")]
         [SerializeField] private float walkSpeed = 5.5f;
-        [SerializeField] private float sprintSpeed = 8.5f;
+        [SerializeField] private float sprintSpeed = 11f;
         [SerializeField] private float acceleration = 14f;
         [SerializeField] private float deceleration = 18f;
         [SerializeField] private float rotationSpeed = 720f;
@@ -48,6 +48,7 @@ namespace ExitIsland.Blockout
 
             if (animator != null)
             {
+                animator.applyRootMotion = false;
                 if (animator.avatar == null && playerAvatar != null)
                 {
                     animator.avatar = playerAvatar;
@@ -69,23 +70,35 @@ namespace ExitIsland.Blockout
                 animator.avatar.isValid &&
                 animator.avatar.isHuman &&
                 hasMoveSpeedParameter;
-            Camera playerCamera = GetComponentInChildren<Camera>();
-            if (playerCamera != null)
+            Camera playerCamera = cameraTransform != null
+                ? cameraTransform.GetComponent<Camera>()
+                : null;
+            if (playerCamera == null)
             {
-                if (cameraTransform == null)
-                {
-                    cameraTransform = playerCamera.transform;
-                }
-
-                if (playerCamera.GetComponent<PlayerCameraController>() == null)
-                {
-                    playerCamera.gameObject.AddComponent<PlayerCameraController>();
-                }
+                playerCamera = GetComponentInChildren<Camera>(true);
             }
-            else if (cameraTransform != null &&
-                     cameraTransform.GetComponent<PlayerCameraController>() == null)
+
+            if (playerCamera == null)
             {
-                cameraTransform.gameObject.AddComponent<PlayerCameraController>();
+                GameObject followCamera = new GameObject("PlayerCamera");
+                followCamera.transform.SetParent(transform, false);
+                playerCamera = followCamera.AddComponent<Camera>();
+            }
+
+            playerCamera.gameObject.SetActive(true);
+            playerCamera.enabled = true;
+            playerCamera.tag = "MainCamera";
+            cameraTransform = playerCamera.transform;
+
+            Camera fixedCamera = GameObject.Find("mainCamera")?.GetComponent<Camera>();
+            if (fixedCamera != null && fixedCamera != playerCamera)
+            {
+                fixedCamera.enabled = false;
+            }
+
+            if (playerCamera.GetComponent<PlayerCameraController>() == null)
+            {
+                playerCamera.gameObject.AddComponent<PlayerCameraController>();
             }
         }
 
@@ -333,6 +346,12 @@ namespace ExitIsland.Blockout
                 : null;
             if (templeLayout == null)
             {
+                if (MovePlayerToNearestRouteSegment())
+                {
+                    Debug.Log("Temple reconstruction start was not found; Erika is starting on the nearest walkable route segment.", this);
+                    return;
+                }
+
                 Debug.LogWarning(
                     "Temple entrance start was not found; keeping the player at its saved scene position.",
                     this);
@@ -355,6 +374,112 @@ namespace ExitIsland.Blockout
             transform.SetPositionAndRotation(
                 templeLayout.TransformPoint(new Vector3(125f, 6.3f, 34.5f)),
                 Quaternion.LookRotation(forward, Vector3.up));
+        }
+
+        private bool MovePlayerToNearestRouteSegment()
+        {
+            GameObject routeObject = GameObject.Find("NaturalExplorationRoute");
+            if (routeObject == null)
+            {
+                return false;
+            }
+
+            Transform route = routeObject.transform;
+            Transform nearestSegment = null;
+            Vector3 nearestPoint = Vector3.zero;
+            float nearestDistanceSquared = float.PositiveInfinity;
+            Vector3 flatPlayerPosition = new Vector3(transform.position.x, 0f, transform.position.z);
+
+            foreach (Transform segment in route)
+            {
+                if (segment.name.StartsWith("Checkpoint_") || segment.GetComponent<MeshFilter>() == null)
+                {
+                    continue;
+                }
+
+                float halfLength = segment.lossyScale.y;
+                if (halfLength <= 0.01f)
+                {
+                    continue;
+                }
+
+                Vector3 start = segment.position - segment.up * halfLength;
+                Vector3 end = segment.position + segment.up * halfLength;
+                Vector3 flatStart = new Vector3(start.x, 0f, start.z);
+                Vector3 flatEnd = new Vector3(end.x, 0f, end.z);
+                Vector3 flatDirection = flatEnd - flatStart;
+                if (flatDirection.sqrMagnitude <= 0.001f)
+                {
+                    continue;
+                }
+
+                float progress = Mathf.Clamp01(
+                    Vector3.Dot(flatPlayerPosition - flatStart, flatDirection) /
+                    flatDirection.sqrMagnitude);
+                Vector3 candidatePoint = Vector3.Lerp(start, end, progress);
+                Vector3 flatOffset = new Vector3(
+                    candidatePoint.x - transform.position.x,
+                    0f,
+                    candidatePoint.z - transform.position.z);
+                float distanceSquared = flatOffset.sqrMagnitude;
+                if (distanceSquared < nearestDistanceSquared)
+                {
+                    nearestDistanceSquared = distanceSquared;
+                    nearestSegment = segment;
+                    nearestPoint = candidatePoint;
+                }
+            }
+
+            if (nearestSegment == null)
+            {
+                return false;
+            }
+
+            EnsureRouteWalkableSurface(route, nearestSegment);
+
+            Vector3 forward = nearestSegment.up;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.001f)
+            {
+                forward = Vector3.forward;
+            }
+
+            transform.SetPositionAndRotation(
+                nearestPoint + Vector3.up,
+                Quaternion.LookRotation(forward.normalized, Vector3.up));
+            return true;
+        }
+
+        private static void EnsureRouteWalkableSurface(Transform route, Transform segment)
+        {
+            string surfaceName = segment.name + "_Walkable_Runtime";
+            Transform surface = route.Find(surfaceName);
+            if (surface == null)
+            {
+                GameObject surfaceObject = new GameObject(surfaceName);
+                surface = surfaceObject.transform;
+                surface.SetParent(route, false);
+            }
+
+            Vector3 forward = segment.up;
+            if (forward.sqrMagnitude < 0.001f)
+            {
+                forward = Vector3.forward;
+            }
+
+            surface.SetPositionAndRotation(
+                segment.position,
+                Quaternion.LookRotation(forward.normalized, Vector3.up));
+            surface.localScale = Vector3.one;
+
+            BoxCollider walkableSurface = surface.GetComponent<BoxCollider>();
+            if (walkableSurface == null)
+            {
+                walkableSurface = surface.gameObject.AddComponent<BoxCollider>();
+            }
+
+            walkableSurface.center = new Vector3(0f, 0.25f, 0f);
+            walkableSurface.size = new Vector3(1.5f, 0.4f, segment.lossyScale.y * 2f);
         }
 
         private static void EnsureEntranceWalkableSurfaces(Transform templeLayout)
@@ -522,7 +647,7 @@ namespace ExitIsland.Blockout
         {
             GUI.Label(
                 new Rect(12f, 12f, 560f, 100f),
-                "Exit Island\nClick the Game view, then WASD / arrows: Move  |  Shift: Run  |  Space: Jump\nGamepad: Left stick / D-pad: Move  |  South button: Jump\nMouse: Orbit / Scroll: Zoom  |  Esc: Release cursor",
+                "Exit Island\nClick the Game view, then WASD / arrows: Move  |  Shift: Run (2x)  |  Space: Jump\nGamepad: Left stick / D-pad: Move  |  South button: Jump\nMouse: Orbit / Scroll: Zoom  |  Esc: Release cursor",
                 new GUIStyle(GUI.skin.label)
                 {
                     fontSize = 16,
