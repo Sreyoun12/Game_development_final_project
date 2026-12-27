@@ -26,9 +26,11 @@ namespace ExitIsland.Blockout
         private Vector3 currentFocusPoint;
         private Vector3 focusVelocity;
         private bool hasFocusPoint;
+        private bool inputEnabled = true;
 
         private void Awake()
         {
+            inputEnabled = true;
             if (target == null)
             {
                 PlayerBlockoutController player = GetComponentInParent<PlayerBlockoutController>();
@@ -70,10 +72,35 @@ namespace ExitIsland.Blockout
 
         private void OnEnable()
         {
-            LockCursor();
+            if (inputEnabled)
+            {
+                LockCursor();
+            }
+            else
+            {
+                UnlockCursor();
+            }
         }
 
         private void OnDisable()
+        {
+            UnlockCursor();
+        }
+
+        public void SetInputEnabled(bool enabled)
+        {
+            inputEnabled = enabled;
+            if (enabled && isActiveAndEnabled)
+            {
+                LockCursor();
+            }
+            else
+            {
+                UnlockCursor();
+            }
+        }
+
+        private static void UnlockCursor()
         {
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
@@ -86,36 +113,38 @@ namespace ExitIsland.Blockout
                 return;
             }
 
-            Keyboard keyboard = Keyboard.current;
-            Mouse mouse = Mouse.current;
+            Keyboard keyboard = inputEnabled ? Keyboard.current : null;
+            Mouse mouse = inputEnabled ? Mouse.current : null;
 
-            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            if (inputEnabled)
             {
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
-            }
-            else if (mouse != null && mouse.leftButton.wasPressedThisFrame &&
-                     Cursor.lockState != CursorLockMode.Locked)
-            {
-                LockCursor();
-            }
+                if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+                {
+                    UnlockCursor();
+                }
+                else if (mouse != null && mouse.leftButton.wasPressedThisFrame &&
+                         Cursor.lockState != CursorLockMode.Locked)
+                {
+                    LockCursor();
+                }
 
-            if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
-            {
-                Vector2 lookDelta = mouse.delta.ReadValue();
-                yaw += lookDelta.x * lookSensitivity;
-                pitch = Mathf.Clamp(
-                    pitch - lookDelta.y * lookSensitivity,
-                    minimumPitch,
-                    maximumPitch);
-            }
+                if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
+                {
+                    Vector2 lookDelta = mouse.delta.ReadValue();
+                    yaw += lookDelta.x * lookSensitivity;
+                    pitch = Mathf.Clamp(
+                        pitch - lookDelta.y * lookSensitivity,
+                        minimumPitch,
+                        maximumPitch);
+                }
 
-            if (mouse != null)
-            {
-                float wheel = mouse.scroll.ReadValue().y;
-                if (Mathf.Abs(wheel) > 0.01f)
-                    followDistance = Mathf.Clamp(followDistance - wheel * zoomSpeed * 0.01f,
-                        minimumDistance, maximumDistance);
+                if (mouse != null)
+                {
+                    float wheel = mouse.scroll.ReadValue().y;
+                    if (Mathf.Abs(wheel) > 0.01f)
+                        followDistance = Mathf.Clamp(followDistance - wheel * zoomSpeed * 0.01f,
+                            minimumDistance, maximumDistance);
+                }
             }
 
             Quaternion orbitRotation = Quaternion.Euler(pitch, yaw, 0f);

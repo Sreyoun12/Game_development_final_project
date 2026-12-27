@@ -62,10 +62,9 @@ namespace ExitIsland.Blockout.Editor
 
             var player = GameObject.Find("Player_Blockout");
             if (player == null || player.GetComponent<CharacterController>() == null ||
-                player.GetComponent<PlayerBlockoutController>() == null ||
-                player.GetComponentInChildren<PlayerCameraController>() == null)
+                player.GetComponent<PlayerBlockoutController>() == null)
             {
-                Debug.LogError("The playable player or third-person camera is incomplete.");
+                Debug.LogError("The playable player is incomplete; it needs a CharacterController and PlayerBlockoutController.");
                 return;
             }
 

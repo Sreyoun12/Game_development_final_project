@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using System.Collections.Generic;
 
 namespace ExitIsland.Blockout
 {
@@ -24,18 +25,31 @@ namespace ExitIsland.Blockout
         [SerializeField] private Avatar playerAvatar;
 
         private CharacterController characterController;
+        private Collider fallbackStartGround;
+        private Vector3 fallbackSpawnPoint;
         private Animator animator;
         private bool canAnimate;
         private bool hasMoveSpeedParameter;
         private bool hasJumpParameter;
         private bool hasGroundedParameter;
         private bool hasFallingParameter;
+        private bool gameStarted;
+        private Font storyFont;
+        private GUIStyle storyTitleStyle;
+        private GUIStyle storyBodyStyle;
+        private GUIStyle storyButtonStyle;
+        private Vector2 storyScrollPosition;
         private Vector3 horizontalVelocity;
         private float verticalVelocity;
         private void Awake()
         {
+            gameStarted = false;
             EnsurePlayerVisual();
             characterController = GetComponent<CharacterController>();
+            characterController.center = new Vector3(
+                0f,
+                characterController.height * 0.5f,
+                0f);
             animator = GetComponentInChildren<Animator>(true);
             if (animator == null)
             {
@@ -100,6 +114,9 @@ namespace ExitIsland.Blockout
             {
                 playerCamera.gameObject.AddComponent<PlayerCameraController>();
             }
+
+            PlayerCameraController cameraController = playerCamera.GetComponent<PlayerCameraController>();
+            cameraController.SetInputEnabled(false);
         }
 
         private void Start()
@@ -107,6 +124,13 @@ namespace ExitIsland.Blockout
             RemoveDuplicatePlayerCharacters();
             MovePlayerToTempleEntrance();
             PlacePlayerOnTerrain();
+            if (fallbackStartGround != null)
+            {
+                Vector3 position = transform.position;
+                position.y = fallbackSpawnPoint.y + 0.05f;
+                transform.position = position;
+                Physics.SyncTransforms();
+            }
             AlignPlayerVisualToController();
             if (cameraTransform != null)
             {
@@ -116,11 +140,18 @@ namespace ExitIsland.Blockout
                     playerCamera.SnapBehindTarget();
                 }
             }
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
             ValidateBlockoutInPlayMode();
         }
 
         private void Update()
         {
+            if (!gameStarted)
+            {
+                return;
+            }
+
             Keyboard keyboard = Keyboard.current;
             Gamepad gamepad = Gamepad.current;
             Vector2 input = ReadMovementInput(keyboard, gamepad);
@@ -213,7 +244,9 @@ namespace ExitIsland.Blockout
             {
                 if (groundHit.transform == transform ||
                     groundHit.transform.IsChildOf(transform) ||
-                    groundHit.normal.y < 0.45f)
+                    groundHit.normal.y < 0.45f ||
+                    (fallbackStartGround != null &&
+                     groundHit.collider != fallbackStartGround))
                 {
                     continue;
                 }
@@ -352,8 +385,13 @@ namespace ExitIsland.Blockout
                     return;
                 }
 
+                if (MovePlayerToPavedCauseway())
+                {
+                    return;
+                }
+
                 Debug.LogWarning(
-                    "Temple entrance start was not found; keeping the player at its saved scene position.",
+                    "No temple route segment or Bayon causeway paving was found; Erika is staying at the saved scene position.",
                     this);
                 return;
             }
@@ -374,6 +412,93 @@ namespace ExitIsland.Blockout
             transform.SetPositionAndRotation(
                 templeLayout.TransformPoint(new Vector3(125f, 6.3f, 34.5f)),
                 Quaternion.LookRotation(forward, Vector3.up));
+        }
+
+        private bool MovePlayerToPavedCauseway()
+        {
+            GameObject gate = GameObject.Find("Bayon_Entrance_Gate");
+            Transform causeway = gate != null
+                ? gate.transform.Find("Gate_Approach_Causeway")
+                : null;
+            if (causeway == null)
+            {
+                return false;
+            }
+
+            var walkwayColliders = new List<MeshCollider>();
+            var processedMeshes = new HashSet<int>();
+            Transform[] descendants = causeway.GetComponentsInChildren<Transform>(true);
+            foreach (Transform paving in descendants)
+            {
+                if (paving.name.IndexOf("Paving", System.StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    continue;
+                }
+
+                MeshFilter[] meshFilters = paving.GetComponentsInChildren<MeshFilter>(true);
+                foreach (MeshFilter meshFilter in meshFilters)
+                {
+                    if (meshFilter.sharedMesh == null ||
+                        !processedMeshes.Add(meshFilter.GetInstanceID()))
+                    {
+                        continue;
+                    }
+
+                    Renderer meshRenderer = meshFilter.GetComponent<Renderer>();
+                    if (meshRenderer == null)
+                    {
+                        continue;
+                    }
+
+                    MeshCollider meshCollider = meshFilter.GetComponent<MeshCollider>();
+                    if (meshCollider == null)
+                    {
+                        meshCollider = meshFilter.gameObject.AddComponent<MeshCollider>();
+                    }
+
+                    if (meshCollider.sharedMesh != meshFilter.sharedMesh)
+                    {
+                        meshCollider.sharedMesh = null;
+                        meshCollider.sharedMesh = meshFilter.sharedMesh;
+                    }
+
+                    meshCollider.isTrigger = false;
+                    walkwayColliders.Add(meshCollider);
+                }
+            }
+
+            if (walkwayColliders.Count == 0)
+            {
+                return false;
+            }
+
+            Physics.SyncTransforms();
+            Vector3 savedPosition = transform.position;
+            Ray ray = new Ray(savedPosition + Vector3.up * 5f, Vector3.down);
+            float nearestHitDistance = float.PositiveInfinity;
+            foreach (MeshCollider walkwayCollider in walkwayColliders)
+            {
+                if (!walkwayCollider.Raycast(ray, out RaycastHit hit, 100f) ||
+                    hit.normal.y < 0.45f ||
+                    hit.distance >= nearestHitDistance)
+                {
+                    continue;
+                }
+
+                nearestHitDistance = hit.distance;
+                fallbackStartGround = walkwayCollider;
+                fallbackSpawnPoint = hit.point;
+            }
+
+            if (fallbackStartGround == null)
+            {
+                return false;
+            }
+
+            Debug.Log(
+                $"Erika was grounded on the Bayon causeway at {fallbackSpawnPoint}.",
+                this);
+            return true;
         }
 
         private bool MovePlayerToNearestRouteSegment()
@@ -645,6 +770,12 @@ namespace ExitIsland.Blockout
 
         private void OnGUI()
         {
+            if (!gameStarted)
+            {
+                DrawStoryIntroduction();
+                return;
+            }
+
             GUI.Label(
                 new Rect(12f, 12f, 560f, 100f),
                 "Exit Island\nClick the Game view, then WASD / arrows: Move  |  Shift: Run (2x)  |  Space: Jump\nGamepad: Left stick / D-pad: Move  |  South button: Jump\nMouse: Orbit / Scroll: Zoom  |  Esc: Release cursor",
@@ -653,6 +784,148 @@ namespace ExitIsland.Blockout
                     fontSize = 16,
                     normal = new GUIStyleState { textColor = Color.white }
                 });
+        }
+
+        private void DrawStoryIntroduction()
+        {
+            EnsureStoryStyles();
+            GUI.color = new Color(0f, 0f, 0f, 0.78f);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            float margin = Mathf.Min(24f, Mathf.Min(Screen.width, Screen.height) * 0.06f);
+            float panelWidth = Mathf.Min(900f, Screen.width - margin * 2f);
+            float panelHeight = Mathf.Min(570f, Screen.height - margin * 2f);
+            Rect panel = new Rect(
+                (Screen.width - panelWidth) * 0.5f,
+                (Screen.height - panelHeight) * 0.5f,
+                panelWidth,
+                panelHeight);
+
+            GUI.color = new Color(0.055f, 0.075f, 0.085f, 0.97f);
+            GUI.DrawTexture(panel, Texture2D.whiteTexture);
+            GUI.color = new Color(0.83f, 0.66f, 0.32f, 1f);
+            GUI.DrawTexture(new Rect(panel.x, panel.y, panel.width, 5f), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            float padding = Mathf.Clamp(
+                Mathf.Min(panel.width * 0.055f, panel.height * 0.08f),
+                12f,
+                50f);
+            Rect content = new Rect(
+                panel.x + padding,
+                panel.y + padding,
+                panel.width - padding * 2f,
+                panel.height - padding * 2f);
+            int bodyFontSize = Mathf.Clamp(
+                Mathf.RoundToInt(Mathf.Min(panel.width / 38f, panel.height / 16f)),
+                14,
+                22);
+            storyTitleStyle.fontSize = Mathf.Clamp(bodyFontSize + 6, 18, 30);
+            storyBodyStyle.fontSize = bodyFontSize;
+            storyButtonStyle.fontSize = Mathf.Clamp(bodyFontSize + 1, 15, 23);
+            float titleHeight = Mathf.Min(48f, content.height * 0.22f);
+            float buttonHeight = Mathf.Min(48f, content.height * 0.24f);
+            float sectionGap = Mathf.Min(14f, content.height * 0.06f);
+
+            GUI.Label(
+                new Rect(content.x, content.y, content.width, titleHeight),
+                "រឿងរ៉ាវមុនចាប់ផ្ដើម",
+                storyTitleStyle);
+
+            const string story =
+                "អ្នកបានឆ្លងភពមកកាន់ពិភពបុរាណ! ហើយអ្នកក៏បានចូលទៅកាន់តួអង្គមួយឈ្មោះថា Ericka។\n\n" +
+                "ជីវិតរបស់នាងត្រូវបានចងភ្ជាប់ដោយបណ្ដាសាដ៏គ្រោះថ្នាក់ ដែលអាចឆក់យកជីវិតនាងបាន។ ដើម្បីសង្គ្រោះនាង អ្នកត្រូវដោះបណ្ដាសាជាមុនសិន។\n\n" +
+                "អ្នកត្រូវធ្វើដំណើរទៅកាន់ប្រាសាទបុរាណមួយ ដែលត្រូវបានបោះបង់ចោលអស់រយៈពេលជាយូរមកហើយ។\n\n" +
+                "ប្រសិនបើអ្នកត្រៀមខ្លួនហើយ សូមចុចប៊ូតុង Next ដើម្បីចាប់ផ្ដើមហ្គេម។";
+            float bodyY = content.y + titleHeight + sectionGap;
+            float bodyHeight = Mathf.Max(
+                0f,
+                content.height - titleHeight - buttonHeight - sectionGap * 2f);
+            Rect bodyRect = new Rect(content.x, bodyY, content.width, bodyHeight);
+            float storyHeight = storyBodyStyle.CalcHeight(new GUIContent(story), bodyRect.width - 18f);
+            Rect storyContent = new Rect(
+                0f,
+                0f,
+                Mathf.Max(0f, bodyRect.width - 18f),
+                Mathf.Max(bodyRect.height, storyHeight));
+            storyScrollPosition = GUI.BeginScrollView(
+                bodyRect,
+                storyScrollPosition,
+                storyContent,
+                false,
+                storyHeight > bodyRect.height);
+            GUI.Label(
+                new Rect(0f, 0f, storyContent.width, storyHeight),
+                story,
+                storyBodyStyle);
+            GUI.EndScrollView();
+
+            float buttonWidth = Mathf.Min(260f, content.width);
+            Rect buttonRect = new Rect(
+                content.x + (content.width - buttonWidth) * 0.5f,
+                content.y + content.height - buttonHeight,
+                buttonWidth,
+                buttonHeight);
+            if (GUI.Button(buttonRect, "Next  |  ចាប់ផ្ដើមហ្គេម", storyButtonStyle))
+            {
+                BeginGame();
+            }
+        }
+
+        private void EnsureStoryStyles()
+        {
+            if (storyBodyStyle != null)
+            {
+                return;
+            }
+
+            storyFont = Font.CreateDynamicFontFromOSFont(
+                new[] { "Khmer OS", "Khmer UI", "Khmer OS System" },
+                24);
+            if (storyFont == null)
+            {
+                storyFont = GUI.skin.font;
+                Debug.LogWarning("A Khmer-capable font was not found; the story screen is using Unity's default font.", this);
+            }
+
+            storyTitleStyle = new GUIStyle(GUI.skin.label)
+            {
+                font = storyFont,
+                fontSize = 26,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                normal = { textColor = new Color(0.92f, 0.77f, 0.48f, 1f) }
+            };
+            storyBodyStyle = new GUIStyle(GUI.skin.label)
+            {
+                font = storyFont,
+                fontSize = 20,
+                wordWrap = true,
+                alignment = TextAnchor.UpperLeft,
+                normal = { textColor = new Color(0.94f, 0.94f, 0.91f, 1f) }
+            };
+            storyButtonStyle = new GUIStyle(GUI.skin.button)
+            {
+                font = storyFont,
+                fontSize = 21,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                normal = { textColor = Color.white },
+                hover = { textColor = new Color(1f, 0.88f, 0.58f, 1f) }
+            };
+        }
+
+        private void BeginGame()
+        {
+            gameStarted = true;
+            PlayerCameraController playerCamera = cameraTransform != null
+                ? cameraTransform.GetComponent<PlayerCameraController>()
+                : null;
+            if (playerCamera != null)
+            {
+                playerCamera.SetInputEnabled(true);
+            }
         }
 
         private void EnsurePlayerVisual()
