@@ -21,23 +21,54 @@ namespace ExitIsland.Blockout
         [Header("References")]
         [SerializeField] private Transform cameraTransform;
         [SerializeField] private RuntimeAnimatorController animatorController;
+        [SerializeField] private Avatar playerAvatar;
 
         private CharacterController characterController;
         private Animator animator;
         private bool canAnimate;
+        private bool hasMoveSpeedParameter;
+        private bool hasJumpParameter;
+        private bool hasGroundedParameter;
+        private bool hasFallingParameter;
         private Vector3 horizontalVelocity;
         private float verticalVelocity;
-        private bool wasGrounded;
-
         private void Awake()
         {
+            EnsurePlayerVisual();
             characterController = GetComponent<CharacterController>();
-            animator = GetComponentInChildren<Animator>();
-            if (animator != null && animator.runtimeAnimatorController == null && animatorController != null)
+            animator = GetComponentInChildren<Animator>(true);
+            if (animator == null)
             {
-                animator.runtimeAnimatorController = animatorController;
+                Transform visualRoot = transform.Find("Player_RealisticVisual");
+                if (visualRoot != null)
+                {
+                    animator = visualRoot.gameObject.AddComponent<Animator>();
+                }
             }
-            canAnimate = animator != null && animator.runtimeAnimatorController != null && animator.avatar != null;
+
+            if (animator != null)
+            {
+                if (animator.avatar == null && playerAvatar != null)
+                {
+                    animator.avatar = playerAvatar;
+                }
+
+                if (animator.runtimeAnimatorController == null && animatorController != null)
+                {
+                    animator.runtimeAnimatorController = animatorController;
+                }
+            }
+
+            hasMoveSpeedParameter = HasAnimatorParameter(animator, "MoveSpeed", AnimatorControllerParameterType.Float);
+            hasJumpParameter = HasAnimatorParameter(animator, "Jump", AnimatorControllerParameterType.Trigger);
+            hasGroundedParameter = HasAnimatorParameter(animator, "Grounded", AnimatorControllerParameterType.Bool);
+            hasFallingParameter = HasAnimatorParameter(animator, "Falling", AnimatorControllerParameterType.Bool);
+            canAnimate = animator != null &&
+                animator.runtimeAnimatorController != null &&
+                animator.avatar != null &&
+                animator.avatar.isValid &&
+                animator.avatar.isHuman &&
+                hasMoveSpeedParameter;
             Camera playerCamera = GetComponentInChildren<Camera>();
             if (playerCamera != null)
             {
@@ -56,20 +87,30 @@ namespace ExitIsland.Blockout
             {
                 cameraTransform.gameObject.AddComponent<PlayerCameraController>();
             }
-
-            ValidateBlockoutInPlayMode();
         }
 
         private void Start()
         {
-            EnsurePlayerVisual();
-            wasGrounded = characterController.isGrounded;
+            RemoveDuplicatePlayerCharacters();
+            MovePlayerToTempleEntrance();
+            PlacePlayerOnTerrain();
+            AlignPlayerVisualToController();
+            if (cameraTransform != null)
+            {
+                PlayerCameraController playerCamera = cameraTransform.GetComponent<PlayerCameraController>();
+                if (playerCamera != null)
+                {
+                    playerCamera.SnapBehindTarget();
+                }
+            }
+            ValidateBlockoutInPlayMode();
         }
 
         private void Update()
         {
             Keyboard keyboard = Keyboard.current;
-            Vector2 input = ReadMovementInput(keyboard);
+            Gamepad gamepad = Gamepad.current;
+            Vector2 input = ReadMovementInput(keyboard, gamepad);
 
             Vector3 cameraForward = cameraTransform != null ? cameraTransform.forward : transform.forward;
             cameraForward.y = 0f;
@@ -86,7 +127,8 @@ namespace ExitIsland.Blockout
             }
 
             bool sprinting = keyboard != null &&
-                (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
+                (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed) ||
+                (gamepad != null && gamepad.leftStickButton.isPressed);
             float speed = sprinting ? sprintSpeed : walkSpeed;
             Vector3 targetVelocity = moveDirection * speed;
             float response = input.sqrMagnitude > 0f ? acceleration : deceleration;
@@ -112,20 +154,27 @@ namespace ExitIsland.Blockout
                     GetLocomotionBlendValue(horizontalVelocity.magnitude),
                     0.08f,
                     Time.deltaTime);
-                animator.SetBool("Grounded", grounded);
-                animator.SetBool("Falling", verticalVelocity < -0.5f);
+                if (hasGroundedParameter)
+                {
+                    animator.SetBool("Grounded", grounded);
+                }
+                if (hasFallingParameter)
+                {
+                    animator.SetBool("Falling", verticalVelocity < -0.5f);
+                }
             }
             if (grounded && verticalVelocity < 0f)
             {
                 verticalVelocity = groundedGravity;
             }
 
-            if (grounded && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
+            bool jumpPressed = keyboard != null && keyboard.spaceKey.wasPressedThisFrame;
+            jumpPressed |= gamepad != null && gamepad.buttonSouth.wasPressedThisFrame;
+            if (grounded && jumpPressed)
             {
                 verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
-                if (canAnimate)
+                if (canAnimate && hasJumpParameter)
                 {
-                    animator.SetBool("Grounded", false);
                     animator.SetTrigger("Jump");
                 }
             }
@@ -133,14 +182,252 @@ namespace ExitIsland.Blockout
             verticalVelocity += gravity * Time.deltaTime;
             Vector3 velocity = horizontalVelocity + Vector3.up * verticalVelocity;
             characterController.Move(velocity * Time.deltaTime);
-            bool groundedAfterMove = characterController.isGrounded;
-            if (canAnimate)
+            KeepPlayerAboveTerrain();
+        }
+
+        private void PlacePlayerOnTerrain()
+        {
+            Vector3 position = transform.position;
+            RaycastHit[] groundHits = Physics.RaycastAll(
+                position + Vector3.up * 16f,
+                Vector3.down,
+                512f,
+                Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore);
+            System.Array.Sort(groundHits, (left, right) => left.distance.CompareTo(right.distance));
+
+            foreach (RaycastHit groundHit in groundHits)
             {
-                if (!wasGrounded && groundedAfterMove)
-                    animator.SetTrigger("Landed");
-                animator.SetBool("Grounded", groundedAfterMove);
+                if (groundHit.transform == transform ||
+                    groundHit.transform.IsChildOf(transform) ||
+                    groundHit.normal.y < 0.45f)
+                {
+                    continue;
+                }
+
+                position.y = groundHit.point.y + 0.05f;
+                transform.position = position;
+                Physics.SyncTransforms();
+                return;
             }
-            wasGrounded = groundedAfterMove;
+
+            Terrain terrain = Terrain.activeTerrain;
+            if (terrain == null)
+            {
+                return;
+            }
+
+            TerrainData terrainData = terrain.terrainData;
+            if (terrainData == null)
+            {
+                return;
+            }
+
+            Vector3 terrainPosition = terrain.transform.position;
+            Vector3 terrainSize = terrainData.size;
+            Vector3 localPosition = terrain.transform.InverseTransformPoint(position);
+            if (localPosition.x < 0f || localPosition.z < 0f ||
+                localPosition.x > terrainSize.x || localPosition.z > terrainSize.z)
+            {
+                return;
+            }
+
+            position.y = terrain.SampleHeight(position) + terrainPosition.y + 0.05f;
+            transform.position = position;
+            Physics.SyncTransforms();
+        }
+
+        private void KeepPlayerAboveTerrain()
+        {
+            if (characterController.isGrounded || verticalVelocity > 0f)
+            {
+                return;
+            }
+
+            Terrain terrain = Terrain.activeTerrain;
+            if (terrain == null)
+            {
+                return;
+            }
+
+            TerrainData terrainData = terrain.terrainData;
+            if (terrainData == null)
+            {
+                return;
+            }
+
+            Vector3 position = transform.position;
+            Vector3 terrainPosition = terrain.transform.position;
+            Vector3 terrainSize = terrainData.size;
+            Vector3 localPosition = terrain.transform.InverseTransformPoint(position);
+            if (localPosition.x < 0f || localPosition.z < 0f ||
+                localPosition.x > terrainSize.x || localPosition.z > terrainSize.z)
+            {
+                return;
+            }
+
+            float terrainHeight = terrain.SampleHeight(position) + terrainPosition.y;
+            if (position.y < terrainHeight - 2f || position.y > terrainHeight + 0.12f)
+            {
+                return;
+            }
+
+            position.y = terrainHeight + 0.05f;
+            transform.position = position;
+            verticalVelocity = groundedGravity;
+            Physics.SyncTransforms();
+        }
+
+        private void AlignPlayerVisualToController()
+        {
+            Transform visualRoot = transform.Find("Player_RealisticVisual");
+            if (visualRoot == null)
+            {
+                return;
+            }
+
+            Renderer[] visualRenderers = visualRoot.GetComponentsInChildren<Renderer>(true);
+            if (visualRenderers.Length == 0)
+            {
+                return;
+            }
+
+            Bounds visualBounds = visualRenderers[0].bounds;
+            for (int i = 1; i < visualRenderers.Length; i++)
+            {
+                visualBounds.Encapsulate(visualRenderers[i].bounds);
+            }
+
+            Vector3 visibleFeetCenter = new Vector3(
+                visualBounds.center.x,
+                visualBounds.min.y,
+                visualBounds.center.z);
+            visualRoot.position += transform.position - visibleFeetCenter;
+        }
+
+        private void RemoveDuplicatePlayerCharacters()
+        {
+            Animator[] sceneAnimators = FindObjectsByType<Animator>(
+                FindObjectsInactive.Include,
+                FindObjectsSortMode.None);
+
+            foreach (Animator sceneAnimator in sceneAnimators)
+            {
+                if (sceneAnimator == null ||
+                    sceneAnimator.gameObject.name != "Erika Archer" ||
+                    sceneAnimator.transform == transform ||
+                    sceneAnimator.transform.IsChildOf(transform))
+                {
+                    continue;
+                }
+
+                Destroy(sceneAnimator.gameObject);
+            }
+        }
+
+        private void MovePlayerToTempleEntrance()
+        {
+            GameObject temple = GameObject.Find("Temple_Blockout");
+            Transform templeLayout = temple != null
+                ? temple.transform.Find("Temple_PW_Reconstruction")
+                : null;
+            if (templeLayout == null)
+            {
+                Debug.LogWarning(
+                    "Temple entrance start was not found; keeping the player at its saved scene position.",
+                    this);
+                return;
+            }
+
+            EnsureEntranceWalkableSurfaces(templeLayout);
+
+            Vector3 forward = templeLayout.forward;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.001f)
+            {
+                forward = transform.forward;
+            }
+            else
+            {
+                forward.Normalize();
+            }
+
+            transform.SetPositionAndRotation(
+                templeLayout.TransformPoint(new Vector3(125f, 6.3f, 34.5f)),
+                Quaternion.LookRotation(forward, Vector3.up));
+        }
+
+        private static void EnsureEntranceWalkableSurfaces(Transform templeLayout)
+        {
+            string[] entrancePieces =
+            {
+                "Stairs_Platform_1A",
+                "Temple_Stairs_Entrance_1A",
+                "HD_Platform_1A",
+                "HD_Platform_3B"
+            };
+
+            foreach (string pieceName in entrancePieces)
+            {
+                Transform piece = templeLayout.Find(pieceName);
+                if (piece == null)
+                {
+                    continue;
+                }
+
+                MeshFilter[] meshFilters = piece.GetComponentsInChildren<MeshFilter>(true);
+                foreach (MeshFilter meshFilter in meshFilters)
+                {
+                    if (meshFilter.sharedMesh == null || meshFilter.GetComponent<Collider>() != null)
+                    {
+                        continue;
+                    }
+
+                    MeshCollider meshCollider = meshFilter.gameObject.AddComponent<MeshCollider>();
+                    meshCollider.sharedMesh = meshFilter.sharedMesh;
+                }
+            }
+
+            const string landingName = "EntranceStartGround_Runtime";
+            Transform landing = templeLayout.Find(landingName);
+            if (landing == null)
+            {
+                GameObject landingObject = new GameObject(landingName);
+                landing = landingObject.transform;
+                landing.SetParent(templeLayout, false);
+            }
+
+            landing.localPosition = new Vector3(125f, 6f, 34.5f);
+            landing.localRotation = Quaternion.identity;
+            landing.localScale = Vector3.one;
+            BoxCollider landingCollider = landing.GetComponent<BoxCollider>();
+            if (landingCollider == null)
+            {
+                landingCollider = landing.gameObject.AddComponent<BoxCollider>();
+            }
+            landingCollider.center = Vector3.zero;
+            landingCollider.size = new Vector3(10f, 0.6f, 10f);
+        }
+
+        private static bool HasAnimatorParameter(
+            Animator candidate,
+            string parameterName,
+            AnimatorControllerParameterType parameterType)
+        {
+            if (candidate == null || candidate.runtimeAnimatorController == null)
+            {
+                return false;
+            }
+
+            foreach (AnimatorControllerParameter parameter in candidate.parameters)
+            {
+                if (parameter.name == parameterName && parameter.type == parameterType)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private float GetLocomotionBlendValue(float currentSpeed)
@@ -157,21 +444,31 @@ namespace ExitIsland.Blockout
             return Mathf.Lerp(0.5f, 1f, sprintProgress);
         }
 
-        private static Vector2 ReadMovementInput(Keyboard keyboard)
+        private static Vector2 ReadMovementInput(Keyboard keyboard, Gamepad gamepad)
         {
-            if (keyboard == null)
+            Vector2 input = gamepad != null ? gamepad.leftStick.ReadValue() : Vector2.zero;
+            if (gamepad != null && gamepad.dpad.ReadValue().sqrMagnitude > input.sqrMagnitude)
             {
-                return Vector2.zero;
+                input = gamepad.dpad.ReadValue();
             }
 
-            float horizontal =
-                (keyboard.dKey.isPressed ? 1f : 0f) -
-                (keyboard.aKey.isPressed ? 1f : 0f);
-            float vertical =
-                (keyboard.wKey.isPressed ? 1f : 0f) -
-                (keyboard.sKey.isPressed ? 1f : 0f);
+            if (keyboard != null)
+            {
+                float horizontal =
+                    (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed ? 1f : 0f) -
+                    (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed ? 1f : 0f);
+                float vertical =
+                    (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed ? 1f : 0f) -
+                    (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed ? 1f : 0f);
 
-            return Vector2.ClampMagnitude(new Vector2(horizontal, vertical), 1f);
+                Vector2 keyboardInput = new Vector2(horizontal, vertical);
+                if (keyboardInput.sqrMagnitude > 0f)
+                {
+                    input = keyboardInput;
+                }
+            }
+
+            return Vector2.ClampMagnitude(input, 1f);
         }
 
         private void ValidateBlockoutInPlayMode()
@@ -184,30 +481,48 @@ namespace ExitIsland.Blockout
             }
 
             TerrainData data = terrain.terrainData;
+            if (data == null)
+            {
+                Debug.LogError("Exit Island play validation: the active Terrain has no TerrainData asset.", terrain);
+                return;
+            }
+
             Vector3 position = transform.position;
             Vector3 terrainPosition = terrain.transform.position;
+            Vector3 terrainLocalPosition = terrain.transform.InverseTransformPoint(position);
             bool withinBounds =
-                position.x >= terrainPosition.x &&
-                position.z >= terrainPosition.z &&
-                position.x <= terrainPosition.x + data.size.x &&
-                position.z <= terrainPosition.z + data.size.z;
+                terrainLocalPosition.x >= 0f &&
+                terrainLocalPosition.z >= 0f &&
+                terrainLocalPosition.x <= data.size.x &&
+                terrainLocalPosition.z <= data.size.z;
 
             float terrainHeight = terrain.SampleHeight(position) + terrainPosition.y;
-            Collider[] nearbyColliders = Physics.OverlapSphere(position, 2f);
+            RaycastHit groundHit;
+            bool groundFound = Physics.Raycast(
+                position + Vector3.up * 0.5f,
+                Vector3.down,
+                out groundHit,
+                2f,
+                Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore) &&
+                groundHit.transform != transform &&
+                !groundHit.transform.IsChildOf(transform);
             int rendererCount = FindObjectsByType<Renderer>(FindObjectsSortMode.None).Length;
             int colliderCount = FindObjectsByType<Collider>(FindObjectsSortMode.None).Length;
 
             Debug.Log(
-                $"Exit Island play validation: bounds={(withinBounds ? "PASS" : "FAIL")}, " +
+                $"Exit Island play validation: terrainBounds={(withinBounds ? "PASS" : "OUTSIDE")}, " +
+                $"ground={(groundFound ? "PASS" : "FAIL")}" +
+                (groundFound ? $" ({groundHit.collider.name})" : "") + ", " +
                 $"terrainHeight={terrainHeight:F1}m, playerY={position.y:F1}m, " +
-                $"nearbyColliders={nearbyColliders.Length}, renderers={rendererCount}, colliders={colliderCount}");
+                $"renderers={rendererCount}, colliders={colliderCount}");
         }
 
         private void OnGUI()
         {
             GUI.Label(
-                new Rect(12f, 12f, 520f, 100f),
-                "Exit Island\nClick the Game view, then WASD: Move  |  Shift: Run  |  Space: Jump\nMouse: Orbit / Scroll: Zoom  |  Esc: Release cursor\nKeyboard: " + (Keyboard.current == null ? "not detected" : "ready"),
+                new Rect(12f, 12f, 560f, 100f),
+                "Exit Island\nClick the Game view, then WASD / arrows: Move  |  Shift: Run  |  Space: Jump\nGamepad: Left stick / D-pad: Move  |  South button: Jump\nMouse: Orbit / Scroll: Zoom  |  Esc: Release cursor",
                 new GUIStyle(GUI.skin.label)
                 {
                     fontSize = 16,
@@ -217,8 +532,35 @@ namespace ExitIsland.Blockout
 
         private void EnsurePlayerVisual()
         {
-            if (transform.Find("PlayerVisual") != null)
+            Transform visualRoot = transform.Find("Player_RealisticVisual");
+            if (visualRoot != null)
             {
+                visualRoot.localPosition = Vector3.zero;
+                visualRoot.localRotation = Quaternion.identity;
+
+                Transform characterModel = visualRoot.Find("Erika Archer");
+                if (characterModel != null)
+                {
+                    characterModel.localPosition = Vector3.zero;
+                    characterModel.localRotation = Quaternion.identity;
+                }
+            }
+
+            Renderer[] existingRenderers = GetComponentsInChildren<Renderer>(true);
+            if (existingRenderers.Length > 0)
+            {
+                foreach (Renderer existingRenderer in existingRenderers)
+                {
+                    existingRenderer.enabled = true;
+                    existingRenderer.forceRenderingOff = false;
+
+                    Transform visualNode = existingRenderer.transform;
+                    while (visualNode != null && visualNode != transform)
+                    {
+                        visualNode.gameObject.SetActive(true);
+                        visualNode = visualNode.parent;
+                    }
+                }
                 return;
             }
 

@@ -12,6 +12,7 @@ namespace ExitIsland.Blockout
         [SerializeField] private float maximumDistance = 7f;
         [SerializeField] private float zoomSpeed = 1.8f;
         [SerializeField] private float focusHeight = 1.45f;
+        [SerializeField] private float followSmoothTime = 0.08f;
         [SerializeField] private float minimumPitch = -25f;
         [SerializeField] private float maximumPitch = 65f;
         [SerializeField] private float collisionRadius = 0.2f;
@@ -22,6 +23,9 @@ namespace ExitIsland.Blockout
         private float pitch = 15f;
         private float currentDistance;
         private float distanceVelocity;
+        private Vector3 currentFocusPoint;
+        private Vector3 focusVelocity;
+        private bool hasFocusPoint;
 
         private void Awake()
         {
@@ -41,9 +45,27 @@ namespace ExitIsland.Blockout
             if (target != null)
             {
                 yaw = target.eulerAngles.y;
+                currentFocusPoint = target.position + Vector3.up * focusHeight;
+                hasFocusPoint = true;
             }
 
             currentDistance = followDistance;
+        }
+
+        public void SnapBehindTarget()
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            yaw = target.eulerAngles.y;
+            pitch = 15f;
+            currentFocusPoint = target.position + Vector3.up * focusHeight;
+            focusVelocity = Vector3.zero;
+            currentDistance = followDistance;
+            distanceVelocity = 0f;
+            hasFocusPoint = true;
         }
 
         private void OnEnable()
@@ -97,7 +119,22 @@ namespace ExitIsland.Blockout
             }
 
             Quaternion orbitRotation = Quaternion.Euler(pitch, yaw, 0f);
-            Vector3 focusPoint = target.position + Vector3.up * focusHeight;
+            Vector3 desiredFocusPoint = target.position + Vector3.up * focusHeight;
+            if (!hasFocusPoint)
+            {
+                currentFocusPoint = desiredFocusPoint;
+                hasFocusPoint = true;
+            }
+            else
+            {
+                currentFocusPoint = Vector3.SmoothDamp(
+                    currentFocusPoint,
+                    desiredFocusPoint,
+                    ref focusVelocity,
+                    followSmoothTime);
+            }
+
+            Vector3 focusPoint = currentFocusPoint;
             Vector3 desiredPosition = focusPoint - orbitRotation * Vector3.forward * followDistance;
             Vector3 cameraOffset = desiredPosition - focusPoint;
             float targetDistance = followDistance;
@@ -110,6 +147,7 @@ namespace ExitIsland.Blockout
                     followDistance,
                     collisionLayers,
                     QueryTriggerInteraction.Ignore) &&
+                hit.transform != target &&
                 !hit.transform.IsChildOf(target))
             {
                 targetDistance = Mathf.Max(0.35f, hit.distance - collisionRadius);

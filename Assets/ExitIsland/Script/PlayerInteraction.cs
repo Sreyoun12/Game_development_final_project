@@ -5,57 +5,124 @@ namespace ExitIsland.Blockout
 {
     public class PlayerInteraction : MonoBehaviour
     {
-        [SerializeField] private float interactionDistance = 3f;
+        [SerializeField, Min(0.1f)] private float interactionDistance = 3f;
+        [SerializeField] private LayerMask interactionLayers = ~0;
 
         private Camera playerCamera;
         private IInteractable currentInteractable;
+        private Vector3 promptWorldPosition;
+        private bool warnedAboutCamera;
 
         private void Awake()
         {
-            playerCamera = GetComponentInChildren<Camera>();
+            CachePlayerCamera();
         }
 
         private void Update()
         {
             if (playerCamera == null)
             {
-                return;
+                CachePlayerCamera();
+                if (playerCamera == null)
+                {
+                    currentInteractable = null;
+                    return;
+                }
             }
 
-            currentInteractable = null;
             Ray ray = playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-            if (Physics.Raycast(ray, out RaycastHit hit, interactionDistance))
+            currentInteractable = FindInteractable(ray, out Collider targetCollider);
+            if (targetCollider != null)
             {
-                currentInteractable = hit.collider.GetComponent<IInteractable>();
+                Bounds bounds = targetCollider.bounds;
+                promptWorldPosition = new Vector3(bounds.center.x, bounds.max.y + 0.2f, bounds.center.z);
             }
 
             Keyboard keyboard = Keyboard.current;
-            if (currentInteractable != null && keyboard != null && keyboard.eKey.wasPressedThisFrame)
+            Gamepad gamepad = Gamepad.current;
+            bool interactPressed = keyboard != null && keyboard.eKey.wasPressedThisFrame;
+            interactPressed |= gamepad != null && gamepad.buttonWest.wasPressedThisFrame;
+            if (currentInteractable != null && interactPressed)
             {
-                currentInteractable.Interact();
+                IInteractable interactable = currentInteractable;
+                currentInteractable = null;
+                interactable.Interact();
             }
         }
 
         private void OnGUI()
         {
-            if (currentInteractable == null)
+            if (currentInteractable == null || playerCamera == null)
             {
                 return;
             }
 
-            GUIStyle style = new GUIStyle(GUI.skin.label)
+            Vector3 screenPosition = playerCamera.WorldToScreenPoint(promptWorldPosition);
+            if (screenPosition.z <= 0f)
             {
-                fontSize = 18,
+                return;
+            }
+
+            GUIStyle style = new GUIStyle(GUI.skin.box)
+            {
+                fontSize = 16,
                 alignment = TextAnchor.MiddleCenter,
                 normal = new GUIStyleState { textColor = Color.white }
             };
 
-            float width = 300f;
-            float height = 30f;
-            GUI.Label(
-                new Rect((Screen.width - width) * 0.5f, Screen.height * 0.72f, width, height),
-                "[E] " + currentInteractable.InteractionPrompt,
-                style);
+            const float width = 220f;
+            const float height = 32f;
+            Rect labelRect = new Rect(
+                screenPosition.x - width * 0.5f,
+                Screen.height - screenPosition.y - height,
+                width,
+                height);
+            GUI.Box(labelRect, "[E / X] " + currentInteractable.InteractionPrompt, style);
+        }
+
+        private IInteractable FindInteractable(Ray ray, out Collider targetCollider)
+        {
+            targetCollider = null;
+            RaycastHit[] hits = Physics.RaycastAll(
+                ray,
+                interactionDistance,
+                interactionLayers,
+                QueryTriggerInteraction.Collide);
+            System.Array.Sort(hits, (left, right) => left.distance.CompareTo(right.distance));
+
+            foreach (RaycastHit hit in hits)
+            {
+                if (IsPlayerCollider(hit.transform))
+                {
+                    continue;
+                }
+
+                IInteractable interactable = hit.collider.GetComponentInParent<IInteractable>();
+                if (interactable != null)
+                {
+                    targetCollider = hit.collider;
+                    return interactable;
+                }
+
+                return null;
+            }
+
+            return null;
+        }
+
+        private bool IsPlayerCollider(Transform hitTransform)
+        {
+            return hitTransform == transform || hitTransform.IsChildOf(transform);
+        }
+
+        private void CachePlayerCamera()
+        {
+            playerCamera = GetComponentInChildren<Camera>(true);
+            if (playerCamera == null && !warnedAboutCamera)
+            {
+                warnedAboutCamera = true;
+                Debug.LogWarning("PlayerInteraction needs an active Camera under the player.", this);
+            }
         }
     }
 }
