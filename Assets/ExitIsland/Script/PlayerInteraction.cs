@@ -11,7 +11,6 @@ namespace ExitIsland.Blockout
         private Camera playerCamera;
         private LostInAngkorGameManager gameManager;
         private IInteractable currentInteractable;
-        private Vector3 promptWorldPosition;
         private bool warnedAboutCamera;
         private bool gameplayEnabled = true;
 
@@ -46,28 +45,13 @@ namespace ExitIsland.Blockout
             if (playerCamera == null)
             {
                 CachePlayerCamera();
-                if (playerCamera == null)
-                {
-                    currentInteractable = null;
-                    return;
-                }
             }
 
-            currentInteractable = FindNearbyInteractable(out Collider targetCollider);
-            if (currentInteractable == null)
+            currentInteractable = FindNearbyInteractable(out _);
+            if (currentInteractable == null && playerCamera != null)
             {
                 Ray ray = playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-                currentInteractable = FindInteractable(ray, out targetCollider);
-            }
-
-            if (targetCollider != null)
-            {
-                Bounds bounds = targetCollider.bounds;
-                promptWorldPosition = new Vector3(bounds.center.x, bounds.max.y + 0.2f, bounds.center.z);
-            }
-            if (currentInteractable is GemDiscoveryInteractable gem)
-            {
-                promptWorldPosition = gem.GetPromptPosition();
+                currentInteractable = FindInteractable(ray, out _);
             }
 
             Keyboard keyboard = Keyboard.current;
@@ -84,31 +68,21 @@ namespace ExitIsland.Blockout
 
         private void OnGUI()
         {
-            if (currentInteractable == null || playerCamera == null)
-            {
-                return;
-            }
-
-            Vector3 screenPosition = playerCamera.WorldToScreenPoint(promptWorldPosition);
-            if (screenPosition.z <= 0f)
+            if (currentInteractable == null)
             {
                 return;
             }
 
             GUIStyle style = new GUIStyle(GUI.skin.box)
             {
-                fontSize = 16,
+                fontSize = 18,
                 alignment = TextAnchor.MiddleCenter,
                 normal = new GUIStyleState { textColor = Color.white }
             };
 
-            const float width = 280f;
-            const float height = 32f;
-            Rect labelRect = new Rect(
-                screenPosition.x - width * 0.5f,
-                Screen.height - screenPosition.y - height,
-                width,
-                height);
+            const float width = 360f;
+            const float height = 42f;
+            Rect labelRect = new Rect((Screen.width - width) * 0.5f, Screen.height - height - 24f, width, height);
             string prompt = currentInteractable is IProximityInteractable
                 ? currentInteractable.InteractionPrompt
                 : "[E / X] " + currentInteractable.InteractionPrompt;

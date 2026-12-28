@@ -140,6 +140,7 @@ namespace ExitIsland.Blockout
         private void Start()
         {
             RemoveDuplicatePlayerCharacters();
+            EnsureBayonEntranceGateColliders();
             MovePlayerToTempleEntrance();
             PlacePlayerOnTerrain();
             if (fallbackStartGround != null)
@@ -167,6 +168,60 @@ namespace ExitIsland.Blockout
                 gameManager = FindFirstObjectByType<LostInAngkorGameManager>();
             }
             ValidateBlockoutInPlayMode();
+        }
+
+        private static void EnsureBayonEntranceGateColliders()
+        {
+            GameObject gate = GameObject.Find("Bayon_Entrance_Gate");
+            if (gate == null)
+            {
+                return;
+            }
+
+            MeshCollider combinedCollider = gate.GetComponent<MeshCollider>();
+            if (combinedCollider == null || combinedCollider.sharedMesh == null ||
+                !combinedCollider.sharedMesh.name.Contains("Bayon_Entrance_Gate_Collision"))
+            {
+                return;
+            }
+
+            MeshFilter[] meshFilters = gate.GetComponentsInChildren<MeshFilter>(true);
+            int colliderCount = 0;
+            foreach (MeshFilter meshFilter in meshFilters)
+            {
+                if (meshFilter == null || meshFilter.transform == gate.transform ||
+                    meshFilter.sharedMesh == null || meshFilter.GetComponent<Renderer>() == null)
+                {
+                    continue;
+                }
+
+                MeshCollider meshCollider = meshFilter.GetComponent<MeshCollider>();
+                if (meshCollider == null)
+                {
+                    meshCollider = meshFilter.gameObject.AddComponent<MeshCollider>();
+                }
+
+                if (meshCollider.sharedMesh != meshFilter.sharedMesh)
+                {
+                    meshCollider.sharedMesh = null;
+                    meshCollider.sharedMesh = meshFilter.sharedMesh;
+                }
+
+                meshCollider.isTrigger = false;
+                meshCollider.enabled = true;
+                colliderCount++;
+            }
+
+            if (colliderCount == 0)
+            {
+                return;
+            }
+
+            combinedCollider.enabled = false;
+            Physics.SyncTransforms();
+            Debug.Log(
+                $"Replaced the Bayon entrance's combined blocker with {colliderCount} mesh colliders so its doorway follows the visible geometry.",
+                gate);
         }
 
         private void OnDestroy()

@@ -160,6 +160,10 @@ namespace ExitIsland.Blockout
             if (playerInteraction == null && player != null)
             {
                 playerInteraction = player.GetComponent<PlayerInteraction>();
+                if (playerInteraction == null)
+                {
+                    playerInteraction = player.gameObject.AddComponent<PlayerInteraction>();
+                }
             }
 
             if (quizzes == null || quizzes.Length != 4)
@@ -204,6 +208,13 @@ namespace ExitIsland.Blockout
             gems = FindObjectsByType<GemDiscoveryInteractable>(
                 FindObjectsInactive.Include,
                 FindObjectsSortMode.None);
+            foreach (GemDiscoveryInteractable gem in gems)
+            {
+                if (gem != null)
+                {
+                    gem.Configure(elementManager, this, gem.Element, gem.InteractionDistance);
+                }
+            }
             EnsureEventSystem();
             BuildUserInterface();
             player.ConfigureGameManager(this);

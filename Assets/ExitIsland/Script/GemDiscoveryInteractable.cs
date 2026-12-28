@@ -36,6 +36,7 @@ namespace ExitIsland.Blockout
         private void Awake()
         {
             originalScale = transform.localScale;
+            ResolveManagers();
             CacheTrigger();
         }
 
@@ -58,8 +59,22 @@ namespace ExitIsland.Blockout
             CacheTrigger();
         }
 
+        private void ResolveManagers()
+        {
+            if (elementManager == null)
+            {
+                elementManager = FindFirstObjectByType<TempleElementManager>();
+            }
+
+            if (gameManager == null)
+            {
+                gameManager = FindFirstObjectByType<LostInAngkorGameManager>();
+            }
+        }
+
         public bool CanInteractFrom(Vector3 position)
         {
+            ResolveManagers();
             if (!isActiveAndEnabled || collected || gameManager == null ||
                 !gameManager.CanPlayerInteract || elementManager == null ||
                 elementManager.IsCollected(element))
@@ -67,11 +82,17 @@ namespace ExitIsland.Blockout
                 return false;
             }
 
-            return (position - transform.position).sqrMagnitude <= interactionDistance * interactionDistance;
+            Vector3 playerInteractionPoint = position + Vector3.up;
+            Vector3 gemCenter = detectionTrigger != null
+                ? detectionTrigger.transform.TransformPoint(detectionTrigger.center)
+                : transform.position;
+            float worldRange = interactionDistance + 0.35f;
+            return (playerInteractionPoint - gemCenter).sqrMagnitude <= worldRange * worldRange;
         }
 
         public void Interact()
         {
+            ResolveManagers();
             if (gameManager == null || elementManager == null || !gameManager.CanPlayerInteract)
             {
                 return;
@@ -135,7 +156,12 @@ namespace ExitIsland.Blockout
             if (detectionTrigger != null)
             {
                 detectionTrigger.isTrigger = true;
-                detectionTrigger.radius = interactionDistance;
+                Vector3 scale = detectionTrigger.transform.lossyScale;
+                float largestScale = Mathf.Max(
+                    Mathf.Abs(scale.x),
+                    Mathf.Abs(scale.y),
+                    Mathf.Abs(scale.z));
+                detectionTrigger.radius = interactionDistance / Mathf.Max(largestScale, 0.0001f);
             }
         }
 
