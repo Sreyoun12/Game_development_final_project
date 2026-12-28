@@ -9,6 +9,7 @@ namespace ExitIsland.Blockout
         [SerializeField, Min(0f)] private float openingDistance = 4f;
         [SerializeField, Min(0.01f)] private float openingDuration = 1.25f;
         [SerializeField] private Collider[] gateColliders;
+        private bool[] initiallyEnabledColliders;
 
         private Vector3 closedLocalPosition;
         private float openingProgress;
@@ -33,13 +34,10 @@ namespace ExitIsland.Blockout
             }
 
             closedLocalPosition = gate.localPosition;
-        }
-
-        private void OnEnable()
-        {
-            if (elementManager != null)
+            initiallyEnabledColliders = new bool[gateColliders.Length];
+            for (int i = 0; i < gateColliders.Length; i++)
             {
-                elementManager.AllElementsCollected += BeginOpening;
+                initiallyEnabledColliders[i] = gateColliders[i] != null && gateColliders[i].enabled;
             }
         }
 
@@ -48,20 +46,45 @@ namespace ExitIsland.Blockout
             if (elementManager == null)
             {
                 Debug.LogWarning("TempleGateUnlockController needs a TempleElementManager reference.", this);
-                return;
-            }
-
-            if (elementManager.HasCollectedAll)
-            {
-                BeginOpening();
             }
         }
 
-        private void OnDisable()
+        public void Configure(TempleElementManager manager, Transform gateway)
         {
-            if (elementManager != null)
+            elementManager = manager;
+            if (gateway != null)
             {
-                elementManager.AllElementsCollected -= BeginOpening;
+                gate = gateway;
+            }
+        }
+
+        public bool TryOpenGateway()
+        {
+            if (elementManager == null || !elementManager.HasCollectedAll || opened || opening)
+            {
+                return false;
+            }
+
+            BeginOpening();
+            return true;
+        }
+
+        public void ResetGateway()
+        {
+            opening = false;
+            opened = false;
+            openingProgress = 0f;
+            if (gate != null)
+            {
+                gate.localPosition = closedLocalPosition;
+            }
+
+            for (int i = 0; i < gateColliders.Length; i++)
+            {
+                if (gateColliders[i] != null)
+                {
+                    gateColliders[i].enabled = initiallyEnabledColliders[i];
+                }
             }
         }
 

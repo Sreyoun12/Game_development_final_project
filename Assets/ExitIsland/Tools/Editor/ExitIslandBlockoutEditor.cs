@@ -698,6 +698,8 @@ namespace ExitIsland.Blockout.Editor
             CharacterController controller = player.AddComponent<CharacterController>();
             controller.height = 1.8f;
             controller.radius = 0.35f;
+            controller.skinWidth = 0.035f;
+            controller.stepOffset = 0.55f;
             controller.center = new Vector3(0f, 0.9f, 0f);
 
             player.AddComponent<ExitIsland.Blockout.PlayerBlockoutController>();

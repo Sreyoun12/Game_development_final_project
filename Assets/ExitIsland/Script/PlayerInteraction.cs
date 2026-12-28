@@ -9,17 +9,40 @@ namespace ExitIsland.Blockout
         [SerializeField] private LayerMask interactionLayers = ~0;
 
         private Camera playerCamera;
+        private LostInAngkorGameManager gameManager;
         private IInteractable currentInteractable;
         private Vector3 promptWorldPosition;
         private bool warnedAboutCamera;
+        private bool gameplayEnabled = true;
 
         private void Awake()
         {
             CachePlayerCamera();
+            gameManager = FindFirstObjectByType<LostInAngkorGameManager>();
+        }
+
+        public void ConfigureGameManager(LostInAngkorGameManager manager)
+        {
+            gameManager = manager;
+        }
+
+        public void SetGameplayEnabled(bool enabled)
+        {
+            gameplayEnabled = enabled;
+            if (!enabled)
+            {
+                currentInteractable = null;
+            }
         }
 
         private void Update()
         {
+            if (!gameplayEnabled || (gameManager != null && !gameManager.CanPlayerInteract))
+            {
+                currentInteractable = null;
+                return;
+            }
+
             if (playerCamera == null)
             {
                 CachePlayerCamera();
@@ -30,12 +53,21 @@ namespace ExitIsland.Blockout
                 }
             }
 
-            Ray ray = playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-            currentInteractable = FindInteractable(ray, out Collider targetCollider);
+            currentInteractable = FindNearbyInteractable(out Collider targetCollider);
+            if (currentInteractable == null)
+            {
+                Ray ray = playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+                currentInteractable = FindInteractable(ray, out targetCollider);
+            }
+
             if (targetCollider != null)
             {
                 Bounds bounds = targetCollider.bounds;
                 promptWorldPosition = new Vector3(bounds.center.x, bounds.max.y + 0.2f, bounds.center.z);
+            }
+            if (currentInteractable is GemDiscoveryInteractable gem)
+            {
+                promptWorldPosition = gem.GetPromptPosition();
             }
 
             Keyboard keyboard = Keyboard.current;
@@ -70,14 +102,56 @@ namespace ExitIsland.Blockout
                 normal = new GUIStyleState { textColor = Color.white }
             };
 
-            const float width = 220f;
+            const float width = 280f;
             const float height = 32f;
             Rect labelRect = new Rect(
                 screenPosition.x - width * 0.5f,
                 Screen.height - screenPosition.y - height,
                 width,
                 height);
-            GUI.Box(labelRect, "[E / X] " + currentInteractable.InteractionPrompt, style);
+            string prompt = currentInteractable is IProximityInteractable
+                ? currentInteractable.InteractionPrompt
+                : "[E / X] " + currentInteractable.InteractionPrompt;
+            GUI.Box(labelRect, prompt, style);
+        }
+
+        private IInteractable FindNearbyInteractable(out Collider targetCollider)
+        {
+            targetCollider = null;
+            const float searchRadius = 12f;
+            Vector3 searchOrigin = transform.position + Vector3.up * 0.9f;
+            Collider[] nearbyColliders = Physics.OverlapSphere(
+                searchOrigin,
+                searchRadius,
+                interactionLayers,
+                QueryTriggerInteraction.Collide);
+
+            IInteractable nearest = null;
+            float nearestDistance = float.PositiveInfinity;
+            foreach (Collider nearbyCollider in nearbyColliders)
+            {
+                if (nearbyCollider == null || IsPlayerCollider(nearbyCollider.transform))
+                {
+                    continue;
+                }
+
+                IInteractable interactable = nearbyCollider.GetComponentInParent<IInteractable>();
+                if (!(interactable is IProximityInteractable proximity) ||
+                    !proximity.CanInteractFrom(transform.position))
+                {
+                    continue;
+                }
+
+                float distance = (nearbyCollider.ClosestPoint(transform.position) - transform.position).sqrMagnitude;
+                if (distance < nearestDistance)
+                {
+                    nearest = interactable;
+                    targetCollider = nearbyCollider;
+                    nearestDistance = distance;
+                }
+            }
+
+            return nearest;
         }
 
         private IInteractable FindInteractable(Ray ray, out Collider targetCollider)
@@ -100,6 +174,11 @@ namespace ExitIsland.Blockout
                 IInteractable interactable = hit.collider.GetComponentInParent<IInteractable>();
                 if (interactable != null)
                 {
+                    if (interactable is Behaviour behaviour && !behaviour.isActiveAndEnabled)
+                    {
+                        continue;
+                    }
+
                     targetCollider = hit.collider;
                     return interactable;
                 }

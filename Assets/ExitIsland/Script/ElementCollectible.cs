@@ -50,6 +50,7 @@ namespace ExitIsland.Blockout
                 return;
             }
 
+            manager.TryUnlock(element);
             if (!manager.TryCollect(element))
             {
                 return;

@@ -23,6 +23,7 @@ namespace ExitIsland.Blockout
         [SerializeField] private Transform cameraTransform;
         [SerializeField] private RuntimeAnimatorController animatorController;
         [SerializeField] private Avatar playerAvatar;
+        [SerializeField] private LostInAngkorGameManager gameManager;
 
         private CharacterController characterController;
         private Collider fallbackStartGround;
@@ -34,18 +35,35 @@ namespace ExitIsland.Blockout
         private bool hasGroundedParameter;
         private bool hasFallingParameter;
         private bool gameStarted;
+        private bool movementEnabled;
+        private Vector3 gameStartPosition;
+        private Quaternion gameStartRotation;
         private Font storyFont;
         private GUIStyle storyTitleStyle;
+        private GUIStyle storySubtitleStyle;
+        private GUIStyle storyWelcomeStyle;
         private GUIStyle storyBodyStyle;
+        private GUIStyle storyWarningStyle;
+        private GUIStyle storyUrgencyStyle;
+        private GUIStyle storyFooterStyle;
         private GUIStyle storyButtonStyle;
+        private Texture2D storyButtonBackground;
         private Vector2 storyScrollPosition;
         private Vector3 horizontalVelocity;
         private float verticalVelocity;
         private void Awake()
         {
             gameStarted = false;
+            movementEnabled = false;
             EnsurePlayerVisual();
             characterController = GetComponent<CharacterController>();
+            characterController.radius = Mathf.Min(characterController.radius, 0.35f);
+            characterController.skinWidth = Mathf.Min(
+                characterController.skinWidth,
+                Mathf.Max(0.01f, characterController.radius * 0.1f));
+            characterController.stepOffset = Mathf.Min(
+                characterController.height * 0.5f,
+                Mathf.Max(characterController.stepOffset, 0.55f));
             characterController.center = new Vector3(
                 0f,
                 characterController.height * 0.5f,
@@ -142,12 +160,26 @@ namespace ExitIsland.Blockout
             }
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
+            gameStartPosition = transform.position;
+            gameStartRotation = transform.rotation;
+            if (gameManager == null)
+            {
+                gameManager = FindFirstObjectByType<LostInAngkorGameManager>();
+            }
             ValidateBlockoutInPlayMode();
+        }
+
+        private void OnDestroy()
+        {
+            if (storyButtonBackground != null)
+            {
+                Destroy(storyButtonBackground);
+            }
         }
 
         private void Update()
         {
-            if (!gameStarted)
+            if (!gameStarted || !movementEnabled)
             {
                 return;
             }
@@ -789,88 +821,138 @@ namespace ExitIsland.Blockout
         private void DrawStoryIntroduction()
         {
             EnsureStoryStyles();
-            GUI.color = new Color(0f, 0f, 0f, 0.78f);
+            GUI.color = Color.black;
             GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            float margin = Mathf.Min(24f, Mathf.Min(Screen.width, Screen.height) * 0.06f);
-            float panelWidth = Mathf.Min(900f, Screen.width - margin * 2f);
-            float panelHeight = Mathf.Min(570f, Screen.height - margin * 2f);
-            Rect panel = new Rect(
-                (Screen.width - panelWidth) * 0.5f,
-                (Screen.height - panelHeight) * 0.5f,
-                panelWidth,
-                panelHeight);
-
-            GUI.color = new Color(0.055f, 0.075f, 0.085f, 0.97f);
-            GUI.DrawTexture(panel, Texture2D.whiteTexture);
-            GUI.color = new Color(0.83f, 0.66f, 0.32f, 1f);
-            GUI.DrawTexture(new Rect(panel.x, panel.y, panel.width, 5f), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-
-            float padding = Mathf.Clamp(
-                Mathf.Min(panel.width * 0.055f, panel.height * 0.08f),
-                12f,
-                50f);
-            Rect content = new Rect(
-                panel.x + padding,
-                panel.y + padding,
-                panel.width - padding * 2f,
-                panel.height - padding * 2f);
+            float margin = Mathf.Clamp(Screen.width * 0.013f, 8f, 20f);
+            float contentWidth = Mathf.Max(0f, Screen.width - margin * 2f);
             int bodyFontSize = Mathf.Clamp(
-                Mathf.RoundToInt(Mathf.Min(panel.width / 38f, panel.height / 16f)),
-                14,
-                22);
-            storyTitleStyle.fontSize = Mathf.Clamp(bodyFontSize + 6, 18, 30);
+                Mathf.RoundToInt(Mathf.Min(Screen.width / 45f, Screen.height / 43f)),
+                12,
+                20);
+            storyTitleStyle.fontSize = Mathf.Clamp(bodyFontSize + 8, 20, 30);
+            storySubtitleStyle.fontSize = Mathf.Clamp(bodyFontSize + 2, 15, 23);
+            storyWelcomeStyle.fontSize = Mathf.Clamp(bodyFontSize + 2, 15, 23);
             storyBodyStyle.fontSize = bodyFontSize;
-            storyButtonStyle.fontSize = Mathf.Clamp(bodyFontSize + 1, 15, 23);
-            float titleHeight = Mathf.Min(48f, content.height * 0.22f);
-            float buttonHeight = Mathf.Min(48f, content.height * 0.24f);
-            float sectionGap = Mathf.Min(14f, content.height * 0.06f);
+            storyWarningStyle.fontSize = bodyFontSize;
+            storyUrgencyStyle.fontSize = Mathf.Clamp(bodyFontSize + 8, 19, 28);
+            storyFooterStyle.fontSize = Mathf.Clamp(bodyFontSize + 1, 14, 22);
+            storyButtonStyle.fontSize = Mathf.Clamp(bodyFontSize + 2, 15, 23);
 
-            GUI.Label(
-                new Rect(content.x, content.y, content.width, titleHeight),
-                "រឿងរ៉ាវមុនចាប់ផ្ដើម",
-                storyTitleStyle);
+            float y = 8f;
+            float titleHeight = storyTitleStyle.CalcHeight(
+                new GUIContent("LOST IN ANGKOR"),
+                contentWidth);
+            GUI.Label(new Rect(margin, y, contentWidth, titleHeight), "LOST IN ANGKOR", storyTitleStyle);
+            y += titleHeight + 4f;
 
-            const string story =
-                "អ្នកបានឆ្លងភពមកកាន់ពិភពបុរាណ! ហើយអ្នកក៏បានចូលទៅកាន់តួអង្គមួយឈ្មោះថា Ericka។\n\n" +
-                "ជីវិតរបស់នាងត្រូវបានចងភ្ជាប់ដោយបណ្ដាសាដ៏គ្រោះថ្នាក់ ដែលអាចឆក់យកជីវិតនាងបាន។ ដើម្បីសង្គ្រោះនាង អ្នកត្រូវដោះបណ្ដាសាជាមុនសិន។\n\n" +
-                "អ្នកត្រូវធ្វើដំណើរទៅកាន់ប្រាសាទបុរាណមួយ ដែលត្រូវបានបោះបង់ចោលអស់រយៈពេលជាយូរមកហើយ។\n\n" +
-                "ប្រសិនបើអ្នកត្រៀមខ្លួនហើយ សូមចុចប៊ូតុង Next ដើម្បីចាប់ផ្ដើមហ្គេម។";
-            float bodyY = content.y + titleHeight + sectionGap;
-            float bodyHeight = Mathf.Max(
-                0f,
-                content.height - titleHeight - buttonHeight - sectionGap * 2f);
-            Rect bodyRect = new Rect(content.x, bodyY, content.width, bodyHeight);
-            float storyHeight = storyBodyStyle.CalcHeight(new GUIContent(story), bodyRect.width - 18f);
-            Rect storyContent = new Rect(
-                0f,
-                0f,
-                Mathf.Max(0f, bodyRect.width - 18f),
-                Mathf.Max(bodyRect.height, storyHeight));
+            const string subtitle = "THE FORGOTTEN KINGDOM";
+            float subtitleHeight = storySubtitleStyle.CalcHeight(new GUIContent(subtitle), contentWidth);
+            GUI.Label(new Rect(margin, y, contentWidth, subtitleHeight), subtitle, storySubtitleStyle);
+            y += subtitleHeight + 20f;
+
+            Color gold = new Color(0.72f, 0.56f, 0.25f, 1f);
+            GUI.color = gold;
+            GUI.DrawTexture(new Rect(margin, y, contentWidth, 1f), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            y += 32f;
+
+            const string welcome = "Welcome to the Kingdom of Angkor, You Are the Chosen One.";
+            float welcomeHeight = storyWelcomeStyle.CalcHeight(new GUIContent(welcome), contentWidth);
+            GUI.Label(new Rect(margin, y, contentWidth, welcomeHeight), welcome, storyWelcomeStyle);
+            y += welcomeHeight + 14f;
+
+            const string opening =
+                "You have entered the Kingdom of Angkor, a mysterious empire hidden from the outside world.";
+            const string escape = "There is only one way to escape.";
+            const string gems =
+                "Four sacred gems have been hidden inside four ancient temples. You must explore the kingdom, solve ancient puzzles, and collect all four gems.";
+            const string sanctuary =
+                "Once you have collected them, find the Sanctuary of the Four Guardians and place the gems around the Ancient Heart.";
+            const string gateway = "Only then will the gateway to your world open.";
+            const string warning = "But beware...";
+            const string timeRunningOut = "Your time is running out.";
+            const string timeLimit = "YOU HAVE ONLY 15 MINUTES.";
+            const string consequence = "If you fail, you will remain trapped in this kingdom forever.";
+
+            float footerRuleY = Screen.height - 126f;
+            float bodyHeight = Mathf.Max(0f, footerRuleY - y - 10f);
+            Rect bodyRect = new Rect(margin, y, contentWidth, bodyHeight);
+            float bodyWidth = Mathf.Max(0f, contentWidth - 12f);
+            float contentY = 0f;
+            AddStoryParagraphHeight(opening, storyBodyStyle, bodyWidth, ref contentY, 8f);
+            AddStoryParagraphHeight(escape, storyBodyStyle, bodyWidth, ref contentY, 14f);
+            AddStoryParagraphHeight(gems, storyBodyStyle, bodyWidth, ref contentY, 14f);
+            AddStoryParagraphHeight(sanctuary, storyBodyStyle, bodyWidth, ref contentY, 14f);
+            AddStoryParagraphHeight(gateway, storyBodyStyle, bodyWidth, ref contentY, 14f);
+            AddStoryParagraphHeight(warning, storyBodyStyle, bodyWidth, ref contentY, 8f);
+            AddStoryParagraphHeight(timeRunningOut, storyWarningStyle, bodyWidth, ref contentY, 10f);
+            AddStoryParagraphHeight(timeLimit, storyUrgencyStyle, bodyWidth, ref contentY, 10f);
+            AddStoryParagraphHeight(consequence, storyBodyStyle, bodyWidth, ref contentY, 0f);
+            float contentHeight = Mathf.Max(bodyHeight, contentY);
             storyScrollPosition = GUI.BeginScrollView(
                 bodyRect,
                 storyScrollPosition,
-                storyContent,
+                new Rect(0f, 0f, bodyWidth, contentHeight),
                 false,
-                storyHeight > bodyRect.height);
-            GUI.Label(
-                new Rect(0f, 0f, storyContent.width, storyHeight),
-                story,
-                storyBodyStyle);
+                contentHeight > bodyHeight);
+            contentY = 0f;
+            Rect scrollContentRect = new Rect(0f, 0f, bodyWidth, contentHeight);
+            DrawStoryParagraph(opening, storyBodyStyle, scrollContentRect, bodyWidth, ref contentY, 8f);
+            DrawStoryParagraph(escape, storyBodyStyle, scrollContentRect, bodyWidth, ref contentY, 14f);
+            DrawStoryParagraph(gems, storyBodyStyle, scrollContentRect, bodyWidth, ref contentY, 14f);
+            DrawStoryParagraph(sanctuary, storyBodyStyle, scrollContentRect, bodyWidth, ref contentY, 14f);
+            DrawStoryParagraph(gateway, storyBodyStyle, scrollContentRect, bodyWidth, ref contentY, 14f);
+            DrawStoryParagraph(warning, storyBodyStyle, scrollContentRect, bodyWidth, ref contentY, 8f);
+            DrawStoryParagraph(timeRunningOut, storyWarningStyle, scrollContentRect, bodyWidth, ref contentY, 10f);
+            DrawStoryParagraph(timeLimit, storyUrgencyStyle, scrollContentRect, bodyWidth, ref contentY, 10f);
+            DrawStoryParagraph(consequence, storyBodyStyle, scrollContentRect, bodyWidth, ref contentY, 0f);
             GUI.EndScrollView();
 
-            float buttonWidth = Mathf.Min(260f, content.width);
+            GUI.color = gold;
+            GUI.DrawTexture(new Rect(margin, footerRuleY, contentWidth, 1f), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            const string footer = "Your adventure begins now.";
+            float footerHeight = storyFooterStyle.CalcHeight(new GUIContent(footer), contentWidth);
+            GUI.Label(
+                new Rect(margin, footerRuleY + 18f, contentWidth, footerHeight),
+                footer,
+                storyFooterStyle);
+
             Rect buttonRect = new Rect(
-                content.x + (content.width - buttonWidth) * 0.5f,
-                content.y + content.height - buttonHeight,
-                buttonWidth,
-                buttonHeight);
-            if (GUI.Button(buttonRect, "Next  |  ចាប់ផ្ដើមហ្គេម", storyButtonStyle))
+                margin,
+                Screen.height - 66f,
+                contentWidth,
+                52f);
+            if (GUI.Button(buttonRect, "BEGIN ADVENTURE", storyButtonStyle))
             {
                 BeginGame();
             }
+        }
+
+        private static void DrawStoryParagraph(
+            string text,
+            GUIStyle style,
+            Rect viewport,
+            float width,
+            ref float y,
+            float spacing)
+        {
+            float height = style.CalcHeight(new GUIContent(text), width);
+            GUI.Label(new Rect(viewport.x, viewport.y + y, width, height), text, style);
+            y += height + spacing;
+        }
+
+        private static void AddStoryParagraphHeight(
+            string text,
+            GUIStyle style,
+            float width,
+            ref float height,
+            float spacing)
+        {
+            height += style.CalcHeight(new GUIContent(text), width) + spacing;
         }
 
         private void EnsureStoryStyles()
@@ -881,12 +963,12 @@ namespace ExitIsland.Blockout
             }
 
             storyFont = Font.CreateDynamicFontFromOSFont(
-                new[] { "Khmer OS", "Khmer UI", "Khmer OS System" },
+                new[] { "Arial", "Segoe UI" },
                 24);
             if (storyFont == null)
             {
                 storyFont = GUI.skin.font;
-                Debug.LogWarning("A Khmer-capable font was not found; the story screen is using Unity's default font.", this);
+                Debug.LogWarning("A system font was not found; the story screen is using Unity's default font.", this);
             }
 
             storyTitleStyle = new GUIStyle(GUI.skin.label)
@@ -897,6 +979,12 @@ namespace ExitIsland.Blockout
                 alignment = TextAnchor.MiddleCenter,
                 normal = { textColor = new Color(0.92f, 0.77f, 0.48f, 1f) }
             };
+            storySubtitleStyle = new GUIStyle(storyTitleStyle)
+            {
+                fontSize = 20,
+                fontStyle = FontStyle.Normal,
+                normal = { textColor = new Color(0.92f, 0.72f, 0.32f, 1f) }
+            };
             storyBodyStyle = new GUIStyle(GUI.skin.label)
             {
                 font = storyFont,
@@ -905,20 +993,46 @@ namespace ExitIsland.Blockout
                 alignment = TextAnchor.UpperLeft,
                 normal = { textColor = new Color(0.94f, 0.94f, 0.91f, 1f) }
             };
+            storyWelcomeStyle = new GUIStyle(storyBodyStyle)
+            {
+                fontSize = 20,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter
+            };
+            storyWarningStyle = new GUIStyle(storyBodyStyle)
+            {
+                fontStyle = FontStyle.Bold
+            };
+            storyUrgencyStyle = new GUIStyle(storyWelcomeStyle)
+            {
+                fontSize = 26,
+                normal = { textColor = new Color(0.9f, 0.29f, 0.24f, 1f) }
+            };
+            storyFooterStyle = new GUIStyle(storyWelcomeStyle)
+            {
+                fontSize = 20,
+                fontStyle = FontStyle.BoldAndItalic,
+                normal = { textColor = new Color(0.92f, 0.72f, 0.32f, 1f) }
+            };
+            storyButtonBackground = new Texture2D(1, 1);
+            storyButtonBackground.SetPixel(0, 0, new Color(0.61f, 0.46f, 0.2f, 1f));
+            storyButtonBackground.Apply();
             storyButtonStyle = new GUIStyle(GUI.skin.button)
             {
                 font = storyFont,
                 fontSize = 21,
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter,
-                normal = { textColor = Color.white },
-                hover = { textColor = new Color(1f, 0.88f, 0.58f, 1f) }
+                normal = { background = storyButtonBackground, textColor = Color.white },
+                hover = { background = storyButtonBackground, textColor = Color.white },
+                active = { background = storyButtonBackground, textColor = Color.white },
             };
         }
 
         private void BeginGame()
         {
             gameStarted = true;
+            movementEnabled = true;
             PlayerCameraController playerCamera = cameraTransform != null
                 ? cameraTransform.GetComponent<PlayerCameraController>()
                 : null;
@@ -926,6 +1040,67 @@ namespace ExitIsland.Blockout
             {
                 playerCamera.SetInputEnabled(true);
             }
+
+            if (gameManager != null)
+            {
+                gameManager.BeginAdventure();
+            }
+        }
+
+        public void ConfigureGameManager(LostInAngkorGameManager manager)
+        {
+            gameManager = manager;
+        }
+
+        public void SetGameplayEnabled(bool enabled)
+        {
+            movementEnabled = enabled;
+            if (!enabled)
+            {
+                horizontalVelocity = Vector3.zero;
+                verticalVelocity = 0f;
+            }
+
+            PlayerCameraController playerCamera = cameraTransform != null
+                ? cameraTransform.GetComponent<PlayerCameraController>()
+                : null;
+            if (playerCamera != null)
+            {
+                playerCamera.SetInputEnabled(enabled);
+            }
+        }
+
+        public void ShowIntroduction()
+        {
+            gameStarted = false;
+            SetGameplayEnabled(false);
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        public void RestartGameplay()
+        {
+            Time.timeScale = 1f;
+            gameStarted = true;
+            movementEnabled = true;
+            horizontalVelocity = Vector3.zero;
+            verticalVelocity = 0f;
+            characterController.enabled = false;
+            transform.SetPositionAndRotation(gameStartPosition, gameStartRotation);
+            characterController.enabled = true;
+            Physics.SyncTransforms();
+
+            PlayerCameraController playerCamera = cameraTransform != null
+                ? cameraTransform.GetComponent<PlayerCameraController>()
+                : null;
+            if (playerCamera != null)
+            {
+                playerCamera.SnapBehindTarget();
+                playerCamera.SetInputEnabled(true);
+            }
+
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
         }
 
         private void EnsurePlayerVisual()
