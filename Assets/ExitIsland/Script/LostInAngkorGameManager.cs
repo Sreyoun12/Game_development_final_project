@@ -28,9 +28,11 @@ namespace ExitIsland.Blockout
             [Range(0, 3)] public int correctAnswerIndex;
         }
 
-        private const float StartingSeconds = 900f;
-        private const float WrongAnswerPenaltySeconds = 90f;
         private const float VictoryGateDelaySeconds = 1.35f;
+
+        [Header("Game timer")]
+        [SerializeField, Min(1f)] private float startingTimeMinutes = 15f;
+        [SerializeField, Min(0f)] private float wrongAnswerPenaltySeconds = 90f;
 
         [Header("Scene references")]
         [SerializeField] private TempleElementManager elementManager;
@@ -103,7 +105,7 @@ namespace ExitIsland.Blockout
 
         private GemDiscoveryInteractable[] gems = Array.Empty<GemDiscoveryInteractable>();
         private SessionState state = SessionState.WaitingForStart;
-        private float remainingSeconds = StartingSeconds;
+        private float remainingSeconds = 15f * 60f;
         private GemDiscoveryInteractable currentGem;
         private int selectedAnswer = -1;
         private bool victoryPending;
@@ -124,6 +126,8 @@ namespace ExitIsland.Blockout
         private int lastShownSecond = -1;
         private int lastShownCollectionCount = -1;
 
+        private float StartingSeconds => Mathf.Max(1f, startingTimeMinutes) * 60f;
+        public float WrongAnswerPenaltySeconds => Mathf.Max(0f, wrongAnswerPenaltySeconds);
         public SessionState State => state;
         public bool IsGameplayActive => state == SessionState.Playing;
         public bool CanPlayerInteract => IsGameplayActive && quizPanel != null && !quizPanel.activeSelf;
@@ -147,6 +151,7 @@ namespace ExitIsland.Blockout
         private void Awake()
         {
             Time.timeScale = 1f;
+            remainingSeconds = StartingSeconds;
             if (elementManager == null)
             {
                 elementManager = GetComponent<TempleElementManager>();
@@ -247,6 +252,7 @@ namespace ExitIsland.Blockout
             Time.timeScale = 1f;
             remainingSeconds = StartingSeconds;
             elementManager.ResetProgress();
+            ResetDiamondCounter();
             ResetGems();
             ResetGateway();
             currentGem = null;
@@ -307,7 +313,47 @@ namespace ExitIsland.Blockout
             }
 
             gem.MarkCollected();
+            DiamondCounter.GetOrCreate().Collect();
             UpdateHud();
+        }
+
+        public void ApplyWrongAnswerPenalty()
+        {
+            if (state != SessionState.Playing)
+            {
+                return;
+            }
+
+            remainingSeconds = Mathf.Max(0f, remainingSeconds - WrongAnswerPenaltySeconds);
+            UpdateHud();
+            if (remainingSeconds <= 0f)
+            {
+                TriggerGameOver();
+            }
+        }
+
+        public bool CollectDiamondAfterCorrectAnswer(GemDiscoveryInteractable gem)
+        {
+            if (!CanPlayerInteract || gem == null || gem.IsCollected ||
+                elementManager == null || elementManager.IsCollected(gem.Element))
+            {
+                return false;
+            }
+
+            if (!elementManager.IsUnlocked(gem.Element) &&
+                !elementManager.TryUnlock(gem.Element))
+            {
+                return false;
+            }
+
+            if (!elementManager.TryCollect(gem.Element))
+            {
+                return false;
+            }
+
+            gem.MarkCollected();
+            UpdateHud();
+            return true;
         }
 
         public bool TryActivateGateway(TempleGateUnlockController gateway)
@@ -334,6 +380,7 @@ namespace ExitIsland.Blockout
             Time.timeScale = 1f;
             remainingSeconds = StartingSeconds;
             elementManager.ResetProgress();
+            ResetDiamondCounter();
             ResetGems();
             ResetGateway();
             currentGem = null;
@@ -356,6 +403,7 @@ namespace ExitIsland.Blockout
             Time.timeScale = 1f;
             remainingSeconds = StartingSeconds;
             elementManager.ResetProgress();
+            ResetDiamondCounter();
             ResetGems();
             ResetGateway();
             currentGem = null;
@@ -417,14 +465,10 @@ namespace ExitIsland.Blockout
                 return;
             }
 
-            remainingSeconds = Mathf.Max(0f, remainingSeconds - WrongAnswerPenaltySeconds);
             feedbackText.color = new Color(1f, 0.42f, 0.35f);
-            feedbackText.text = "Wrong Answer!\nYou lost 90 seconds!";
-            UpdateHud();
-            if (remainingSeconds <= 0f)
-            {
-                TriggerGameOver();
-            }
+            feedbackText.text = "Wrong Answer!\nYou lost " +
+                Mathf.CeilToInt(WrongAnswerPenaltySeconds) + " seconds!";
+            ApplyWrongAnswerPenalty();
         }
 
         private void CloseQuiz()
@@ -508,6 +552,14 @@ namespace ExitIsland.Blockout
             }
         }
 
+        private void ResetDiamondCounter()
+        {
+            if (DiamondCounter.Instance != null)
+            {
+                DiamondCounter.Instance.ResetCount();
+            }
+        }
+
         private QuizDefinition GetQuiz(TempleElement element)
         {
             foreach (QuizDefinition definition in quizzes)
@@ -536,7 +588,7 @@ namespace ExitIsland.Blockout
                 }
             }
 
-            if (collectionText != null && elementManager != null)
+            if (collectionText != null && gemIndicatorsText != null && elementManager != null)
             {
                 int count = elementManager.CollectedCount;
                 if (count != lastShownCollectionCount)

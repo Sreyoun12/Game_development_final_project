@@ -34,7 +34,7 @@ namespace ExitIsland.Blockout.Editor
             const string scenePath = "Assets/ExitIsland/Scenes/ExitIsland_Blockout.unity";
             if (SceneManager.GetActiveScene().path == scenePath)
             {
-                var player = GameObject.Find("Player_Blockout");
+                var player = ExitIslandBlockoutEditor.FindPlayablePlayer();
                 var animator = player != null ? player.GetComponentInChildren<Animator>() : null;
                 if (animator != null && animator.avatar != null && animator.avatar.isValid &&
                     animator.runtimeAnimatorController != null)
@@ -60,8 +60,14 @@ namespace ExitIsland.Blockout.Editor
                 return;
             }
 
-            var player = GameObject.Find("Player_Blockout");
-            if (player == null || player.GetComponent<CharacterController>() == null ||
+            var player = ExitIslandBlockoutEditor.FindPlayablePlayer();
+            if (player == null)
+            {
+                Debug.LogError("Could not find a playable player in ExitIsland_Blockout.");
+                return;
+            }
+
+            if (player.GetComponent<CharacterController>() == null ||
                 player.GetComponent<PlayerBlockoutController>() == null)
             {
                 Debug.LogError("The playable player is incomplete; it needs a CharacterController and PlayerBlockoutController.");

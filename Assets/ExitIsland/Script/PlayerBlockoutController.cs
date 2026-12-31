@@ -26,6 +26,7 @@ namespace ExitIsland.Blockout
         [SerializeField] private LostInAngkorGameManager gameManager;
 
         private CharacterController characterController;
+        private PlayerInteraction playerInteraction;
         private Collider fallbackStartGround;
         private Vector3 fallbackSpawnPoint;
         private Animator animator;
@@ -51,12 +52,14 @@ namespace ExitIsland.Blockout
         private Vector2 storyScrollPosition;
         private Vector3 horizontalVelocity;
         private float verticalVelocity;
+
         private void Awake()
         {
             gameStarted = false;
             movementEnabled = false;
             EnsurePlayerVisual();
             characterController = GetComponent<CharacterController>();
+            playerInteraction = GetComponent<PlayerInteraction>();
             characterController.radius = Mathf.Min(characterController.radius, 0.35f);
             characterController.skinWidth = Mathf.Min(
                 characterController.skinWidth,
@@ -121,6 +124,10 @@ namespace ExitIsland.Blockout
             playerCamera.enabled = true;
             playerCamera.tag = "MainCamera";
             cameraTransform = playerCamera.transform;
+            if (playerInteraction == null)
+            {
+                playerInteraction = gameObject.AddComponent<PlayerInteraction>();
+            }
 
             Camera fixedCamera = GameObject.Find("mainCamera")?.GetComponent<Camera>();
             if (fixedCamera != null && fixedCamera != playerCamera)
@@ -239,8 +246,28 @@ namespace ExitIsland.Blockout
                 return;
             }
 
+            if (DiamondCollectible.ActivePrompt != null)
+            {
+                return;
+            }
+
             Keyboard keyboard = Keyboard.current;
             Gamepad gamepad = Gamepad.current;
+            bool interactPressed = keyboard != null && keyboard.eKey.wasPressedThisFrame;
+            interactPressed |= gamepad != null && gamepad.buttonWest.wasPressedThisFrame;
+            if (interactPressed)
+            {
+                if (playerInteraction != null)
+                {
+                    playerInteraction.HandleInteractPressed();
+                }
+
+                if (DiamondCollectible.ActivePrompt == null)
+                {
+                    TryInteractNearestDiamond();
+                }
+            }
+
             Vector2 input = ReadMovementInput(keyboard, gamepad);
 
             Vector3 cameraForward = cameraTransform != null ? cameraTransform.forward : transform.forward;
@@ -314,6 +341,36 @@ namespace ExitIsland.Blockout
             Vector3 velocity = horizontalVelocity + Vector3.up * verticalVelocity;
             characterController.Move(velocity * Time.deltaTime);
             KeepPlayerAboveTerrain();
+        }
+
+        private void TryInteractNearestDiamond()
+        {
+            DiamondCollectible[] diamonds = FindObjectsByType<DiamondCollectible>(
+                FindObjectsInactive.Exclude,
+                FindObjectsSortMode.None);
+
+            DiamondCollectible nearest = null;
+            float nearestDistance = float.PositiveInfinity;
+
+            foreach (DiamondCollectible diamond in diamonds)
+            {
+                if (diamond == null || diamond.IsCollected || !diamond.CanInteractFrom(transform.position))
+                {
+                    continue;
+                }
+
+                float distance = Vector3.Distance(transform.position, diamond.transform.position);
+                if (distance < nearestDistance)
+                {
+                    nearestDistance = distance;
+                    nearest = diamond;
+                }
+            }
+
+            if (nearest != null)
+            {
+                nearest.Interact();
+            }
         }
 
         private void PlacePlayerOnTerrain()
@@ -865,7 +922,7 @@ namespace ExitIsland.Blockout
 
             GUI.Label(
                 new Rect(12f, 12f, 560f, 100f),
-                "Exit Island\nClick the Game view, then WASD / arrows: Move  |  Shift: Run (2x)  |  Space: Jump\nGamepad: Left stick / D-pad: Move  |  South button: Jump\nMouse: Orbit / Scroll: Zoom  |  Esc: Release cursor",
+                "Exit Island\nClick the Game view, then WASD / arrows: Move  |  Shift: Run (2x)  |  Space: Jump\nE: Interact with nearby objects\nGamepad: Left stick / D-pad: Move  |  South button: Jump\nMouse: Orbit / Scroll: Zoom  |  Esc: Release cursor",
                 new GUIStyle(GUI.skin.label)
                 {
                     fontSize = 16,
@@ -928,7 +985,7 @@ namespace ExitIsland.Blockout
             const string gateway = "Only then will the gateway to your world open.";
             const string warning = "But beware...";
             const string timeRunningOut = "Your time is running out.";
-            const string timeLimit = "YOU HAVE ONLY 15 MINUTES.";
+            const string timeLimit = "YOU HAVE ONLY 10 MINUTES.";
             const string consequence = "If you fail, you will remain trapped in this kingdom forever.";
 
             float footerRuleY = Screen.height - 126f;
@@ -1105,6 +1162,10 @@ namespace ExitIsland.Blockout
         public void ConfigureGameManager(LostInAngkorGameManager manager)
         {
             gameManager = manager;
+            if (playerInteraction == null)
+            {
+                playerInteraction = GetComponent<PlayerInteraction>();
+            }
         }
 
         public void SetGameplayEnabled(bool enabled)

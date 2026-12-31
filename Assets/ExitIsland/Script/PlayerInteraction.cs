@@ -36,12 +36,40 @@ namespace ExitIsland.Blockout
 
         private void Update()
         {
-            if (!gameplayEnabled || (gameManager != null && !gameManager.CanPlayerInteract))
+            if (!CanProcessInteraction())
             {
                 currentInteractable = null;
                 return;
             }
 
+            RefreshCurrentInteractable();
+        }
+
+        public void HandleInteractPressed()
+        {
+            if (!CanProcessInteraction())
+            {
+                return;
+            }
+
+            RefreshCurrentInteractable();
+            if (currentInteractable == null)
+            {
+                return;
+            }
+
+            IInteractable interactable = currentInteractable;
+            currentInteractable = null;
+            interactable.Interact();
+        }
+
+        private bool CanProcessInteraction()
+        {
+            return gameplayEnabled && (gameManager == null || gameManager.CanPlayerInteract);
+        }
+
+        private void RefreshCurrentInteractable()
+        {
             if (playerCamera == null)
             {
                 CachePlayerCamera();
@@ -53,39 +81,50 @@ namespace ExitIsland.Blockout
                 Ray ray = playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
                 currentInteractable = FindInteractable(ray, out _);
             }
-
-            Keyboard keyboard = Keyboard.current;
-            Gamepad gamepad = Gamepad.current;
-            bool interactPressed = keyboard != null && keyboard.eKey.wasPressedThisFrame;
-            interactPressed |= gamepad != null && gamepad.buttonWest.wasPressedThisFrame;
-            if (currentInteractable != null && interactPressed)
-            {
-                IInteractable interactable = currentInteractable;
-                currentInteractable = null;
-                interactable.Interact();
-            }
         }
 
         private void OnGUI()
         {
-            if (currentInteractable == null)
+            if (!gameplayEnabled)
             {
                 return;
             }
 
+            string prompt;
+            if (gameManager != null && !gameManager.CanPlayerInteract)
+            {
+                if (gameManager.State != LostInAngkorGameManager.SessionState.WaitingForStart)
+                {
+                    return;
+                }
+
+                prompt = "Start the adventure to interact";
+            }
+            else if (currentInteractable == null)
+            {
+                prompt = "No target nearby. Move closer, then press E.";
+            }
+            else
+            {
+                prompt = currentInteractable is IProximityInteractable
+                    ? currentInteractable.InteractionPrompt
+                    : "[E / X] " + currentInteractable.InteractionPrompt;
+            }
+
             GUIStyle style = new GUIStyle(GUI.skin.box)
             {
-                fontSize = 18,
+                fontSize = Mathf.Clamp(Screen.width / 24, 12, 18),
                 alignment = TextAnchor.MiddleCenter,
                 normal = new GUIStyleState { textColor = Color.white }
             };
 
-            const float width = 360f;
-            const float height = 42f;
-            Rect labelRect = new Rect((Screen.width - width) * 0.5f, Screen.height - height - 24f, width, height);
-            string prompt = currentInteractable is IProximityInteractable
-                ? currentInteractable.InteractionPrompt
-                : "[E / X] " + currentInteractable.InteractionPrompt;
+            float width = Mathf.Max(1f, Mathf.Min(420f, Screen.width - 16f));
+            const float height = 52f;
+            Rect labelRect = new Rect(
+                (Screen.width - width) * 0.5f,
+                Screen.height - height - 12f,
+                width,
+                height);
             GUI.Box(labelRect, prompt, style);
         }
 
@@ -109,7 +148,7 @@ namespace ExitIsland.Blockout
                     continue;
                 }
 
-                IInteractable interactable = nearbyCollider.GetComponentInParent<IInteractable>();
+                IInteractable interactable = GetInteractable(nearbyCollider);
                 if (!(interactable is IProximityInteractable proximity) ||
                     !proximity.CanInteractFrom(transform.position))
                 {
@@ -145,7 +184,7 @@ namespace ExitIsland.Blockout
                     continue;
                 }
 
-                IInteractable interactable = hit.collider.GetComponentInParent<IInteractable>();
+                IInteractable interactable = GetInteractable(hit.collider);
                 if (interactable != null)
                 {
                     if (interactable is Behaviour behaviour && !behaviour.isActiveAndEnabled)
@@ -161,6 +200,24 @@ namespace ExitIsland.Blockout
             }
 
             return null;
+        }
+
+        private static IInteractable GetInteractable(Collider targetCollider)
+        {
+            DiamondCollectible diamond = targetCollider.GetComponentInParent<DiamondCollectible>();
+            if (diamond == null)
+            {
+                GemDiscoveryInteractable gem =
+                    targetCollider.GetComponentInParent<GemDiscoveryInteractable>();
+                if (gem != null)
+                {
+                    diamond = gem.GetComponentInChildren<DiamondCollectible>(true);
+                }
+            }
+
+            return diamond != null
+                ? (IInteractable)diamond
+                : targetCollider.GetComponentInParent<IInteractable>();
         }
 
         private bool IsPlayerCollider(Transform hitTransform)

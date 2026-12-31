@@ -96,8 +96,7 @@ namespace ExitIsland.Blockout.Editor
                 "River",
                 "WaterfallPool",
                 "WaterfallFace",
-                "NaturalExplorationRoute",
-                "Player_Blockout"
+                "NaturalExplorationRoute"
             };
 
             foreach (string requiredName in requiredNames)
@@ -145,9 +144,15 @@ namespace ExitIsland.Blockout.Editor
                 Debug.LogWarning("Validation warning: fewer than 20 colliders are present; inspect cave and temple boundaries.");
             }
 
-            GameObject player = GameObject.Find("Player_Blockout");
+            GameObject player = FindPlayablePlayer();
             GameObject puzzle = GameObject.Find("PuzzleMarker");
-            if (player == null || player.GetComponent<ExitIsland.Blockout.PlayerInteraction>() == null)
+            if (player == null || player.GetComponent<CharacterController>() == null ||
+                player.GetComponent<ExitIsland.Blockout.PlayerBlockoutController>() == null)
+            {
+                Debug.LogError("Validation failed: playable player with CharacterController and PlayerBlockoutController is missing.");
+                return;
+            }
+            if (player.GetComponent<ExitIsland.Blockout.PlayerInteraction>() == null)
             {
                 Debug.LogError("Validation failed: player interaction system is missing.");
                 return;
@@ -184,7 +189,7 @@ namespace ExitIsland.Blockout.Editor
 
         private static void ConfigureGameplaySystems()
         {
-            GameObject player = GameObject.Find("Player_Blockout");
+            GameObject player = FindPlayablePlayer();
             ExitIsland.Blockout.IslandProgression progression = null;
             if (player != null)
             {
@@ -231,6 +236,7 @@ namespace ExitIsland.Blockout.Editor
                 {
                     clue = altar.AddComponent<ExitIsland.Blockout.TempleClueInteractable>();
                 }
+
                 Renderer altarRenderer = altar.GetComponent<Renderer>();
                 if (altarRenderer != null)
                 {
@@ -301,6 +307,15 @@ namespace ExitIsland.Blockout.Editor
                 }
                 relic.Configure(progression);
             }
+        }
+
+        internal static GameObject FindPlayablePlayer()
+        {
+            ExitIsland.Blockout.PlayerBlockoutController playerController =
+                UnityEngine.Object.FindFirstObjectByType<ExitIsland.Blockout.PlayerBlockoutController>();
+            return playerController != null
+                ? playerController.gameObject
+                : GameObject.Find("Player_Blockout");
         }
 
         private static void ConfigureTempleEntrance()
