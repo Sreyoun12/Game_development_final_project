@@ -71,7 +71,7 @@ After downloading:
 
 Watch the gameplay demonstration on YouTube:
 
-[Watch Exit Island– Gameplay Demo](https://youtu.be/qcuhvb2WPDg)
+[Watch Exit Island– Gameplay Demo](https://youtu.be/slNW8wi3WSc?si=Q8SX6Smr4EqzxXvx)
 
 ## 🎨 Assets & Resources Attribution
 
@@ -80,27 +80,50 @@ The following tools and resources were used during the development of this proje
 - **Google AI Studio:** AI-assisted asset and content generation used during development.
 - **Unity Asset Resources:** Environment, models, materials, and other imported assets used in the game.
 - **Unity Technologies:** Game engine, rendering pipeline, and development tools.
+- **Footsteps Sounds** - Volume 02
+- **Free 10 Medieval Ambient Fantasy Tracks Music Pack**
+- **Free UI Click Sound Pack**
 
 Individual third-party asset creators and licenses should be credited where applicable.
 
 ## 📂 Project Structure
 
 ```text
-Exit-Island/
+ExitIsland/
+│
+├── Assets/
+│   ├── Art/
+│   ├── Code/
+│   ├── Level/
+│   ├── Prefabs/
+│   ├── Sound/
+│   ├── Resources/
+│   └── Settings/
+│── Releases/
+|   └── v1.0.0/
+|        └── ExitIsland_Windows.zip
+├── Packages/
+├── ProjectSettings/
+├── UserSettings/
 ├── README.md
-├── Unity-Project/
-│   ├── Assets/
-│   ├── Packages/
-│   └── ProjectSettings/
-├── Builds/
-│   └── Windows/
-└── Demo/
-    └── ExitIsland-Demo.mp4
+├── .gitignore
+
 ```
 
 ## 👥 Development Team
 
 Developed as an academic game development project.
+## Team Members
+
+| No. | Name |
+|:---:|---|
+| 1 | Channy Sreyoun |
+| 2 | La Riya |
+| 3 | Pheng Sreymean |
+| 4 | Chhean Manisa |
+
+*Developed collaboratively by all team members.*
+
 
 ## 📌 Project Status
 
