@@ -64,7 +64,7 @@ After downloading:
 
 1. Extract the ZIP file.
 2. Open the extracted folder.
-3. Run `ExitIsland.exe`.
+3. Run `Game_development_finalProject.exe`.
 4. Enjoy the game!
 
 ## 🎥 Gameplay Demonstration
