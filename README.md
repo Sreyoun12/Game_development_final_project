@@ -58,7 +58,7 @@ Be careful! Incorrect answers reduce your remaining time.
 
 **Version:** 1.0.0
 
-**Download:** [Download Windows Build](YOUR_WINDOWS_BUILD_LINK)
+**Download:** [Download Windows Build](https://github.com/Sreyoun12/Game_development_final_project/blob/main/Releases/v1.0.0/ExitIsland-Windows.zip)
 
 After downloading:
 
